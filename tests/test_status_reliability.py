@@ -65,6 +65,18 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(running)
         self.assertEqual(embed.title, "Online")
 
+    async def test_reforger_status_uses_its_explicit_query_port(self):
+        reforger = dict(status(), Game="reforger", Port=2001, QueryPort=17777)
+        info = types.SimpleNamespace(player_count=2, max_players=16, map_name="Everon")
+        with patch.object(self.cog, "_status", return_value=[reforger]), patch("cogs.server.a2s.info", return_value=info) as query:
+            embed, running = await self.cog._read_snapshot("reforger-test")
+        query.assert_called_once_with((config.SERVER_HOST, 17777), timeout=2)
+        self.assertTrue(running)
+        fields = {field.name: field.value for field in embed.fields}
+        self.assertEqual(fields["Game"], "Arma Reforger")
+        self.assertEqual(fields["Query port"], "17777")
+        self.assertNotIn("Fixture mission", fields.values())
+
     async def test_post_action_refresh_does_not_accept_an_older_inflight_read(self):
         started = asyncio.Event()
         release = asyncio.Event()

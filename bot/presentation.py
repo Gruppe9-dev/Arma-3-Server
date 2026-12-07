@@ -76,6 +76,7 @@ def format_uptime(seconds: int) -> str:
 
 def status_embed(profile: str, status: dict, info=None) -> discord.Embed:
     running = status["Running"]
+    reforger = status.get("Game") == "reforger"
     if not running:
         info = None
     label = "🟢 Server Online" if info else "🟡 Server Running • Query Unavailable" if running else "🔴 Server Offline"
@@ -88,15 +89,22 @@ def status_embed(profile: str, status: dict, info=None) -> discord.Embed:
         embed.add_field(name="👥 Players", value=f"{info.player_count} / {info.max_players}" if info else "Query unavailable")
         embed.add_field(name="🗺️ Map", value=display_text(info.map_name) if info else "Query unavailable")
         embed.add_field(name="⏱️ Uptime", value=format_uptime(status["UptimeSeconds"]))
-        embed.add_field(name="🎯 Mission (RPT)", value=display_text(status.get("Mission") or "Waiting for mission"), inline=False)
+        if not reforger:
+            embed.add_field(name="🎯 Mission (RPT)", value=display_text(status.get("Mission") or "Waiting for mission"), inline=False)
         embed.add_field(name="💻 CPU", value=f"{status['CpuPercent']:.1f}%")
         embed.add_field(name="💾 RAM", value=f"{status['RamMB']:,.0f} MB")
         embed.add_field(name="🔢 PID", value=str(status["PID"]))
-        embed.add_field(name="⚙️ Processes", value=f"{status['Processes']} total • {status['HeadlessClients']} HC(s)")
+        if not reforger:
+            embed.add_field(name="⚙️ Processes", value=f"{status['Processes']} total • {status['HeadlessClients']} HC(s)")
     else:
         embed.description = "The server process is stopped."
-    embed.add_field(name="📦 Preset", value=display_text(status["Preset"]))
+    if reforger:
+        embed.add_field(name="Game", value="Arma Reforger")
+        embed.add_field(name="Query port", value=str(status["QueryPort"]))
+    else:
+        embed.add_field(name="📦 Preset", value=display_text(status["Preset"]))
     embed.add_field(name="🔌 Port", value=str(status["Port"]))
-    embed.set_footer(text="CPU/RAM: this instance + its HCs • CPU: share of host capacity • refresh every 30s" if running else
+    usage = "CPU/RAM: this instance" if reforger else "CPU/RAM: this instance + its HCs"
+    embed.set_footer(text=f"{usage} • CPU: share of host capacity • refresh every 30s" if running else
                      "Offline • automatic checks paused • resumes on bot start/restart or a manual status check")
     return embed

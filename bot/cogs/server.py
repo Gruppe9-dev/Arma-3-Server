@@ -185,7 +185,8 @@ class ServerCog(commands.Cog):
         info = None
         if running:
             try:
-                info = await asyncio.to_thread(a2s.info, (config.SERVER_HOST, status["Port"] + 1), timeout=2)
+                query_port = status["QueryPort"] if "QueryPort" in status else status["Port"] + 1
+                info = await asyncio.to_thread(a2s.info, (config.SERVER_HOST, query_port), timeout=2)
             except Exception as exc:
                 log.debug("A2S unavailable for %s: %s", profile, exc)
         return status_embed(profile, status, info), running
@@ -447,7 +448,11 @@ class ServerCog(commands.Cog):
         try:
             entries = await self._status()
             visible = [item for item in entries if utils.can_access(interaction, "list", item["Profile"])]
-            lines = [f"`{item['Profile']}` — {'running' if item['Running'] else 'stopped'} — preset `{item['Preset']}`" for item in visible]
+            lines = []
+            for item in visible:
+                state = "running" if item["Running"] else "stopped"
+                detail = "Reforger" if item.get("Game") == "reforger" else f"preset `{item['Preset']}`"
+                lines.append(f"`{item['Profile']}` — {state} — {detail}")
             await interaction.edit_original_response(content="\n".join(lines)[:1900] or "No instances are assigned to you.")
         except RuntimeError:
             await interaction.edit_original_response(content="Host status is unavailable.")
@@ -462,7 +467,7 @@ class ServerCog(commands.Cog):
             with contextlib.suppress(discord.HTTPException, RuntimeError):
                 await self._ensure_panel(interaction, profile)
 
-    @server.command(name="stop", description="Stop only the selected instance and its headless clients")
+    @server.command(name="stop", description="Stop the selected instance")
     @app_commands.autocomplete(profile=_profile_choices)
     async def server_stop(self, interaction: discord.Interaction, profile: str):
         if await utils.require_access(interaction, "stop", profile):
@@ -493,14 +498,14 @@ class ServerCog(commands.Cog):
         except RuntimeError:
             await interaction.edit_original_response(content="Host status is unavailable; the server may still be running.")
 
-    @server.command(name="preset", description="Select an approved mod preset for a stopped instance")
+    @server.command(name="preset", description="Select an approved mod preset for a stopped Arma 3 instance")
     @app_commands.autocomplete(profile=_profile_choices, preset=_preset_choices)
     async def server_preset(self, interaction: discord.Interaction, profile: str, preset: str):
         if await utils.require_access(interaction, "preset", profile):
             await self.bot.jobs.run(interaction, "preset", profile, "scripts/Set-InstancePreset.ps1", Profile=profile, Preset=preset)
             self._catalog_time = 0
 
-    @server.command(name="update", description="Operator: update or switch the shared Arma branch while all instances are stopped")
+    @server.command(name="update", description="Operator: update or switch the shared Arma 3 branch while Arma 3 is stopped")
     @app_commands.describe(branch="Shared branch to install; omit to use the configured update target")
     @app_commands.choices(branch=[
         app_commands.Choice(name="Public", value="public"),

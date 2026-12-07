@@ -27,12 +27,9 @@ $dataRoot = Get-InstanceDataRoot $config
 $instanceDir = Assert-ChildPath (Join-Path $dataRoot $Profile) $dataRoot
 if (Test-Path -LiteralPath $instanceDir) { throw 'Instance data already exists. Refusing to overwrite it.' }
 $definition = Get-Content -LiteralPath $sourceJson -Raw | ConvertFrom-Json
+if ((Get-OptionalValue $definition 'Game' 'arma3') -ne 'arma3') { throw 'Use New-ReforgerInstance.ps1 to create Reforger profiles.' }
 if ($MigrateExisting) { $Port = [int]$definition.Port }
-foreach ($name in @(Get-AvailableProfiles)) {
-    if ($name -eq $Profile) { continue }
-    $other = Get-Profile $name
-    if ($Port -le ([int]$other.Port + 4) -and ($Port + 4) -ge [int]$other.Port) { throw "Port block overlaps profile '$name'." }
-}
+Assert-ProfilePortsAvailable $Profile ($Port..($Port + 4))
 if (@((Get-OptionalValue $definition 'ExtraArgs' @())).Count -gt 0) { throw 'Remove unsupported ExtraArgs before migration.' }
 if (-not $PSCmdlet.ShouldProcess($Profile, "Create isolated data at $instanceDir using shared game files")) { return }
 $lock = Enter-FrameworkMaintenanceLock $config "provision:$Profile"
@@ -41,11 +38,7 @@ try {
     Assert-ServersIdle
     if (Test-Path -LiteralPath $instanceDir) { throw 'Instance data was created by another operation. Refusing to overwrite it.' }
     if (-not $MigrateExisting -and (Test-Path -LiteralPath $control)) { throw 'Profile was created by another operation. Refusing to overwrite it.' }
-    foreach ($name in @(Get-AvailableProfiles)) {
-        if ($name -eq $Profile) { continue }
-        $other = Get-Profile $name
-        if ($Port -le ([int]$other.Port + 4) -and ($Port + 4) -ge [int]$other.Port) { throw "Port block overlaps profile '$name'." }
-    }
+    Assert-ProfilePortsAvailable $Profile ($Port..($Port + 4))
     New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
     if ((Get-PathFileSystem $dataRoot) -ne 'NTFS') { throw 'INSTANCE_DATA_PATH must be on NTFS.' }
     if ($MigrateExisting) {

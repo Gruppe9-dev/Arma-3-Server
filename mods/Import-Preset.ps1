@@ -207,6 +207,7 @@ $lock = Enter-FrameworkMaintenanceLock -Config (Get-FrameworkConfig) -Purpose "p
 if (-not $lock) { throw 'Another framework operation is running.' }
 try {
 $prof        = Get-Profile -ProfileName $Profile
+if ($prof.Game -ne 'arma3') { throw 'Use Import-ReforgerMods.ps1 for Reforger mod lists.' }
 if ($prof.SelectedPreset) { throw 'Select the default preset before importing a new base mod list.' }
 $RequiredServerMods = @((Get-OptionalValue $prof 'RequiredServerMods' @()))
 $profileFile = Join-Path $prof.ProfileDir "profile.json"

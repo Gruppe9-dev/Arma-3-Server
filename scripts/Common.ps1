@@ -100,6 +100,7 @@ function Read-EnvFile {
 # Mapping from .env key names to framework config property names
 $script:EnvKeyMap = @{
     SERVER_INSTALL_PATH    = 'ServerInstallPath'
+    REFORGER_INSTALL_PATH  = 'ReforgerInstallPath'
     STEAMCMD_PATH          = 'SteamCMDPath'
     WORKSHOP_STAGING_PATH  = 'WorkshopStagingPath'
     SERVER_UPDATE_BRANCH   = 'ServerUpdateBranch'
@@ -802,7 +803,8 @@ function Get-AvailableProfiles {
         $candidate = Join-Path $searchPath "profiles"
         if (Test-Path $candidate) {
             return (Get-ChildItem -Path $candidate -Directory |
-                    Where-Object { $_.Name -ne "_template" } |
+                    Where-Object { $_.Name -cmatch '^[a-z0-9][a-z0-9_-]{0,63}$' -and
+                                   (Test-Path -LiteralPath (Join-Path $_.FullName 'profile.json') -PathType Leaf) } |
                     Select-Object -ExpandProperty Name)
         }
         $searchPath = Split-Path -Parent $searchPath
@@ -811,3 +813,4 @@ function Get-AvailableProfiles {
 }
 
 . (Join-Path $PSScriptRoot 'Instances.ps1')
+. (Join-Path $PSScriptRoot 'Reforger.ps1')

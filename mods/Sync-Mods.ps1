@@ -325,6 +325,9 @@ if ($PSCmdlet.ParameterSetName -eq "Single") {
     }
 } else {
     $profileData = Get-Profile -ProfileName $Profile
+    if ($profileData.PSObject.Properties['Game'] -and $profileData.Game -eq 'reforger') {
+        throw 'Reforger downloads and updates its Workshop mods when the instance starts.'
+    }
     if ($profileData.PSObject.Properties.Name -notcontains "WorkshopIds") {
         $summaryReady = $true
         Write-Log "Profile '$Profile' has no WorkshopIds defined in profile.json." "Warning"

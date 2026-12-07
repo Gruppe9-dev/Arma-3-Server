@@ -31,6 +31,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\Common.ps1')
 $prof = Get-Profile $Profile
+if ($prof.PSObject.Properties['Game'] -and $prof.Game -eq 'reforger') {
+    throw 'This SFTP setup command supports Arma 3 instance layouts.'
+}
 if (-not $prof.Isolated -or -not (Test-Path -LiteralPath $prof.UploadDir)) { throw 'Provision an isolated instance first.' }
 $account = Get-LocalUser -Name $SftpUser -ErrorAction SilentlyContinue
 if ($account) {

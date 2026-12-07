@@ -14,9 +14,10 @@ $lock = Enter-FrameworkMaintenanceLock -Config $config -Purpose "stop:$Profile"
 if (-not $lock) { throw 'Another start, stop, or maintenance operation is running.' }
 try {
     if ($Force) {
-        if ($PSCmdlet.ShouldProcess('All Arma server processes', 'Force stop')) { Get-ServerProcesses | Stop-Process -Force }
+        if ($PSCmdlet.ShouldProcess('All Arma 3 server processes', 'Force stop')) { Get-ServerProcesses | Stop-Process -Force }
     } elseif ($Profile) {
         $prof = Get-Profile $Profile
+        if ($HCOnly -and $prof.Game -ne 'arma3') { throw '-HCOnly supports Arma 3 profiles.' }
         if ($PSCmdlet.ShouldProcess($Profile, 'Stop instance')) { Stop-InstanceProcesses $prof -HCOnly:$HCOnly }
         Write-Log "Stop complete for '$Profile'. Other instances were not targeted." 'Success'
     } else { Get-ServerProcesses | Select-Object Id, ProcessName }

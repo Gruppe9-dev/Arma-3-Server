@@ -1,0 +1,17 @@
+{
+  "bindAddress": "0.0.0.0",
+  "game": {
+    "name": "Reforger Test Server",
+    "scenarioId": "{ECC61978EDCC2B5A}Missions/23_Campaign.conf",
+    "maxPlayers": 16,
+    "visible": false,
+    "crossPlatform": false,
+    "supportedPlatforms": ["PLATFORM_PC"],
+    "gameProperties": {
+      "fastValidation": true,
+      "battlEye": true
+    },
+    "modsRequiredByDefault": true,
+    "mods": []
+  }
+}

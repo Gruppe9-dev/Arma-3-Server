@@ -1,6 +1,6 @@
-# Arma 3 Server Framework
+# Arma Server Framework
 
-PowerShell server management for Arma 3 on Windows, with a Discord bot that
+PowerShell server management for Arma 3 and Arma Reforger on Windows, with a Discord bot that
 executes host operations over SSH.
 
 Multiple communities can share **one Arma installation and one mod inventory**.
@@ -12,6 +12,9 @@ start with [Shared-installation community hosting](docs/multi-community-hosting.
 Existing profiles remain in legacy mode until explicitly migrated. The new
 runtime layout requires acceptance testing with your installed Arma build before
 production access is granted.
+
+The sections below cover Arma 3. See [Reforger hosting](docs/reforger-hosting.md)
+for Reforger installations, profiles, Workshop mods and Discord controls.
 
 ## Requirements
 
@@ -351,6 +354,7 @@ Install `bot/requirements.txt` into a local virtual environment, then run:
 python -B -m unittest discover -s tests -v
 powershell -NoProfile -File tests\Test-Instances.ps1
 powershell -NoProfile -File tests\Test-SharedRuntime.ps1
+powershell -NoProfile -File tests\Test-Reforger.ps1
 powershell -NoProfile -File tests\Test-InstanceSFTP.ps1
 ```
 

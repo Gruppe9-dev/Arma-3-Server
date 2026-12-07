@@ -18,6 +18,10 @@ if (-not $lock) { throw 'Another start, stop, or maintenance operation is runnin
 $started = $false
 try {
     $prof = Get-Profile $Profile
+    if ($prof.Game -eq 'reforger') {
+        Start-ReforgerInstance $prof $config
+        return
+    }
     $marker = Join-Path $config.ServerInstallPath '.arma3-server-branch'
     if (Test-Path -LiteralPath $marker) {
         if ((Get-Content -LiteralPath $marker -Raw).Trim() -ne $prof.Branch) { throw 'The profile branch does not match the shared installation.' }

@@ -106,6 +106,13 @@ function Initialize-ProfilePaths {
     $root = Split-Path -Parent $PSScriptRoot
     $isolated = (Get-OptionalValue $Profile 'Isolated' $false) -eq $true
     Set-ObjectValue $Profile 'ProfileId' $ProfileId
+    $game = Get-OptionalValue $Profile 'Game' 'arma3'
+    if ($game -cnotin @('arma3','reforger')) { throw 'Unsupported server game in profile.json.' }
+    Set-ObjectValue $Profile 'Game' $game
+    if ($game -eq 'reforger') {
+        Initialize-ReforgerProfile $Profile $config
+        return
+    }
     Set-ObjectValue $Profile 'Isolated' $isolated
     Set-ObjectValue $Profile 'StateDir' (Join-Path $root ".state\$ProfileId")
     Set-ObjectValue $Profile 'RuntimeProfileDir' $Profile.ProfileDir
@@ -199,6 +206,9 @@ namespace Arma3 {
 function Test-InstanceProcess {
     param($Process, $Profile)
     if (-not $Process.CommandLine -or -not $Process.ExecutablePath) { return $false }
+    if ((Get-OptionalValue $Profile 'Game' 'arma3') -eq 'reforger') {
+        return Test-ReforgerInstanceProcess $Process $Profile
+    }
     $allowed = @('arma3server_x64.exe','arma3serverprofiling_x64.exe','arma3server.exe') |
         ForEach-Object { [IO.Path]::GetFullPath((Join-Path $Profile.GameDir $_)) }
     if ([IO.Path]::GetFullPath($Process.ExecutablePath) -notin $allowed) { return $false }
@@ -211,7 +221,10 @@ function Test-InstanceProcess {
 
 function Get-InstanceProcesses {
     param($Profile)
-    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name LIKE 'arma3server%'" -ErrorAction Stop)) {
+    $filter = if ((Get-OptionalValue $Profile 'Game' 'arma3') -eq 'reforger') {
+        "Name = 'ArmaReforgerServer.exe'"
+    } else { "Name LIKE 'arma3server%'" }
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop)) {
         if (Test-InstanceProcess $process $Profile) { $process }
     }
 }
@@ -251,16 +264,36 @@ function Get-ConfiguredLimit {
 function Assert-StartCapacity {
     param($Profile, $Config, [int]$HeadlessCount)
     if (@(Get-InstanceProcesses $Profile).Count -gt 0) { throw "Instance '$($Profile.ProfileId)' is already running (or still has headless clients)." }
-    $servers = 0; $clients = 0
+    $servers = @(Get-Process -Name 'ArmaReforgerServer' -ErrorAction SilentlyContinue).Count
+    $clients = 0
     foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name LIKE 'arma3server%'" -ErrorAction Stop)) {
         if (-not $process.CommandLine) { throw 'Cannot identify a running Arma process. Refusing to start.' }
         if ('-client' -in @(Get-ArmaCommandArguments $process.CommandLine)) { $clients++ } else { $servers++ }
     }
     if ($servers -ge (Get-ConfiguredLimit $Config 'MaxRunningInstances' 2)) { throw 'Maximum running instance count reached.' }
     if ($clients + $HeadlessCount -gt (Get-ConfiguredLimit $Config 'MaxTotalHeadlessClients' 4)) { throw 'Headless client capacity exceeded.' }
-    $ports = ([int]$Profile.Port)..([int]$Profile.Port + 4)
+    $ports = @(Get-InstanceUdpPorts $Profile)
     $busy = @(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalPort -in $ports })
-    if ($busy.Count -gt 0) { throw "UDP port block $($Profile.Port)-$([int]$Profile.Port+4) is already in use." }
+    if ($busy.Count -gt 0) { throw "Instance UDP port(s) already in use: $($busy.LocalPort -join ', ')." }
+}
+
+function Get-InstanceUdpPorts {
+    param($Profile)
+    if ((Get-OptionalValue $Profile 'Game' 'arma3') -eq 'reforger') {
+        return @([int]$Profile.Port, [int]$Profile.QueryPort)
+    }
+    return ([int]$Profile.Port)..([int]$Profile.Port + 4)
+}
+
+function Assert-ProfilePortsAvailable {
+    param([string]$ProfileId, [int[]]$Ports)
+    foreach ($name in @(Get-AvailableProfiles)) {
+        if ($name -eq $ProfileId) { continue }
+        $other = Get-Profile $name
+        if (@(Get-InstanceUdpPorts $other | Where-Object { $_ -in $Ports }).Count -gt 0) {
+            throw "UDP port assignment overlaps profile '$name'."
+        }
+    }
 }
 
 function Add-InstanceJunction {
@@ -394,6 +427,7 @@ function Get-ProfileWorkshopEntries {
 
 function Get-DefinitionWorkshopEntries {
     param($data)
+    if ((Get-OptionalValue $data 'Game' 'arma3') -eq 'reforger') { return }
     foreach ($entry in @((Get-OptionalValue $data 'WorkshopIds' @()))) { $entry }
     $presets = Get-OptionalValue $data 'Presets' ([PSCustomObject]@{})
     foreach ($property in $presets.PSObject.Properties) {

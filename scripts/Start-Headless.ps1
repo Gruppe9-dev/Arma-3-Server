@@ -14,6 +14,7 @@ $lock = Enter-FrameworkMaintenanceLock -Config $config -Purpose "headless:$Profi
 if (-not $lock) { throw 'Another start, stop, or maintenance operation is running.' }
 try {
     $prof = Get-Profile $Profile
+    if ($prof.Game -ne 'arma3') { throw 'This headless-client command supports Arma 3 profiles.' }
     $processes = @(Get-InstanceProcesses $prof)
     $main = @($processes | Where-Object { '-client' -notin @(Get-ArmaCommandArguments $_.CommandLine) })
     if ($main.Count -ne 1) { throw 'Exactly one server process must be running for this instance.' }

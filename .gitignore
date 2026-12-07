@@ -1,12 +1,13 @@
 # Environment / secrets - never commit
 .env
 
-# Profiles — only _template is tracked in Git.
+# Profiles — only the Arma 3 and Reforger templates are tracked in Git.
 # All other profile directories (main, star_wars, …) are local-only.
 profiles/*/
 !profiles/_template/
+!profiles/_reforger/
 
-# Mod presets (HTML files imported via /mods import-preset) — local-only.
+# Local Arma 3 Launcher presets and Reforger Workshop mod lists.
 presets/
 
 # SteamCMD (lives outside the repo, but guard against accidental add)
