@@ -8,18 +8,22 @@ the framework.
 ## Prepare the host
 
 Install [PowerShell 7.4 or newer](https://learn.microsoft.com/en-us/powershell/scripting/install/install-ubuntu),
-Docker with the Compose plugin, and the SteamCMD runtime packages. Run the
-following as a host administrator.
+Docker with the Compose plugin, and the SteamCMD and Arma 3 runtime packages.
+Run the following as a host administrator.
 
 ```bash
 sudo apt update
-sudo apt install openssh-server acl ca-certificates curl lib32gcc-s1 lib32stdc++6 locales
+sudo apt install openssh-server acl ca-certificates curl lib32gcc-s1 lib32stdc++6 libavahi-client3 locales
 sudo locale-gen en_US.UTF-8
 sudo adduser --disabled-password --gecos "" arma
 sudo loginctl enable-linger arma
 sudo install -d -m 0755 /srv/arma
 sudo install -d -m 0700 -o arma -g arma /srv/arma/{arma3,reforger,steamcmd,workshop,instances}
 ```
+
+The [Arma 3 Linux dedicated server](https://community.bistudio.com/wiki/Arma_3:_Prof-Branch_Change_Log_v2.20)
+uses the Avahi client library. Ubuntu's `libavahi-client3` package also installs
+`libavahi-common3`.
 
 Check out the repository at `/srv/arma/framework` and keep its executable
 code, Compose files and parent directory administrator-owned. Copy
@@ -116,6 +120,12 @@ key. Compose uses `host.docker.internal` for the local bridge gateway. Copy
 `config/access.example.json` to `config/access.json` and set
 `BOT_ACCESS_CONFIG=/app/config/access.json` for multi-guild access.
 Check the [Arsenal override](discord-arsenal.md#docker-startup) if enabled.
+
+Set `BOT_SSH_USER=arma` so Discord can query the user manager that owns the
+game services. For each profile, `arma-framework-<profile>@server.service`
+must be active and running for Discord to show the server as running.
+Arma 3 headless services have their own count. Player count and map depend
+on the profile's UDP A2S query port.
 
 ## Check a migrated instance
 

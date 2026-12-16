@@ -5,28 +5,31 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $names = if ($Profile) { @($Profile) } else { @(Get-AvailableProfiles) }
+$services = @(if ($names) { Get-RunningGameServices })
 $result = @()
 foreach ($name in $names) {
     $prof = Get-Profile $name
-    $owned = @(Get-InstanceProcesses $prof)
     $reforger = $prof.Game -eq 'reforger'
+    $owned = @($services | Where-Object { $_.ProfileId -ceq $name -and (-not $reforger -or -not $_.Headless) })
     $main = @($owned | Where-Object { -not $_.Headless })
     $ram = 0L; $cpu = 0.0; $uptime = 0
     $samples = @{}
     foreach ($item in $owned) {
+        if ($item.ProcessId -le 0) { continue }
         $process = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
         if ($process) { $samples[[int]$process.Id] = @{ CPU = $process.CPU; Start = $process.StartTime } }
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     if ($samples.Count -gt 0) { Start-Sleep -Milliseconds 200 }
     foreach ($item in $owned) {
+        if (-not $samples.ContainsKey($item.ProcessId)) { continue }
         $process = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
-        if ($process -and $samples.ContainsKey([int]$process.Id) -and $process.StartTime -eq $samples[[int]$process.Id].Start) {
+        if ($process -and $process.StartTime -eq $samples[$item.ProcessId].Start) {
             $ram += $process.WorkingSet64
-            $cpu += [Math]::Max(0, $process.CPU - $samples[[int]$process.Id].CPU)
+            $cpu += [Math]::Max(0, $process.CPU - $samples[$item.ProcessId].CPU)
+            if (-not $item.Headless) { $uptime = [int]([DateTime]::Now - $process.StartTime).TotalSeconds }
         }
     }
-    if ($main.Count -gt 0) { $uptime = [int]([DateTime]::Now - $main[0].CreationDate).TotalSeconds }
     $presets = Get-OptionalValue $prof 'Presets' ([PSCustomObject]@{})
     $presetNames = @()
     if (-not $reforger) { $presetNames = @('default') + @($presets.PSObject.Properties | ForEach-Object { $_.Name }) }

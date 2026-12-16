@@ -58,6 +58,37 @@ function Get-GameServiceName {
     return "arma-framework-$ProfileId@$role.service"
 }
 
+function Get-RunningGameServices {
+    $command = 'systemctl'
+    $arguments = @('--user', 'show', '--no-pager', '--property=Id,ActiveState,SubState,MainPID',
+        '--', 'arma-framework-*@*.service')
+    if (-not $env:XDG_RUNTIME_DIR -and -not $env:DBUS_SESSION_BUS_ADDRESS) {
+        # A non-interactive SSH session may lack the user bus environment.
+        $uid = & id -u
+        if ($LASTEXITCODE -ne 0 -or $uid -notmatch '\A[0-9]+\z') { throw 'Could not resolve the runtime user ID.' }
+        $arguments = @("XDG_RUNTIME_DIR=/run/user/$uid", $command) + $arguments
+        $command = 'env'
+    }
+    $lines = & $command @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Could not query the systemd user services. Check the SSH account and its user bus.' }
+
+    foreach ($block in (($lines -join "`n") -split '\n\n')) {
+        $properties = @{}
+        foreach ($line in ($block -split '\n')) {
+            $key, $value = $line -split '=', 2
+            if ($key) { $properties[$key] = $value }
+        }
+        if ($properties['ActiveState'] -cne 'active' -or $properties['SubState'] -cne 'running') { continue }
+        $unit = [regex]::Match([string]$properties['Id'], '\Aarma-framework-(?<profile>[a-z0-9][a-z0-9_-]{0,63})@(?<role>server|hc(?:[1-9]|1[0-6]))\.service\z')
+        if (-not $unit.Success) { continue }
+        [PSCustomObject]@{
+            ProfileId = $unit.Groups['profile'].Value
+            ProcessId = [int]$properties['MainPID']
+            Headless = $unit.Groups['role'].Value -ne 'server'
+        }
+    }
+}
+
 function Stop-GameService {
     param([string]$Unit)
     $loadState = & systemctl --user show --property=LoadState --value -- $Unit

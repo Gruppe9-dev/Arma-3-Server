@@ -119,6 +119,17 @@ int main(void)
     $armaStatus = @((Read-TestStatus) | Where-Object Profile -eq 'arma3-fixture')[0]
     Assert-Test ($armaStatus.Running -and $armaPid -gt 0 -and $armaStatus.PID -eq $armaPid -and
         $armaStatus.Game -eq 'arma3' -and $armaStatus.QueryPort -eq $armaStatus.Port + 1) 'Reforger lifecycle commands changed the running Arma 3 instance.'
+
+    $serverUnit = Get-GameServiceName 'arma3-fixture'
+    Stop-GameService $serverUnit
+    $hcOnly = (Read-TestStatus) | Where-Object Profile -eq 'arma3-fixture'
+    Assert-Test (-not $hcOnly.Running -and $hcOnly.PID -eq 0 -and $hcOnly.HeadlessClients -eq 1) 'A headless-only instance was reported as online.'
+    try {
+        $servicePid = Start-DetachedProcess -FilePath '/usr/bin/sleep' -ArgumentList @('120') -WorkingDirectory $fixture -Unit $serverUnit
+        $serviceStatus = (Read-TestStatus) | Where-Object Profile -eq 'arma3-fixture'
+        Assert-Test ($serviceStatus.Running -and $serviceStatus.PID -eq $servicePid -and $serviceStatus.HeadlessClients -eq 1 -and
+            $serviceStatus.Processes -eq 2) 'The status query did not use the running systemd units and their PIDs.'
+    } finally { Stop-GameService $serverUnit }
     Write-Host "Passed $script:checks Reforger checks with temporary executable and data."
 } finally {
     if (Test-Path -LiteralPath $stop) {
