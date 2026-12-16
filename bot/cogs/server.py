@@ -510,7 +510,6 @@ class ServerCog(commands.Cog):
     @app_commands.choices(branch=[
         app_commands.Choice(name="Public", value="public"),
         app_commands.Choice(name="Profiling", value="profiling"),
-        app_commands.Choice(name="Development", value="development"),
     ])
     async def server_update(self, interaction: discord.Interaction, branch: app_commands.Choice[str] | None = None):
         if not await utils.require_access(interaction, "update", ""):

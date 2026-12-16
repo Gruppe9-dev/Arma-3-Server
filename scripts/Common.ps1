@@ -1,11 +1,11 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 <#
 .SYNOPSIS
     Shared helper functions for the Arma 3 Server Framework.
     Dot-source this file at the top of every other script.
 
 .EXAMPLE
-    . "$PSScriptRoot\..\scripts\Common.ps1"
+    . "$PSScriptRoot/../scripts/Common.ps1"
 #>
 
 Set-StrictMode -Version Latest
@@ -157,8 +157,7 @@ function Get-FrameworkConfig {
     Write-Log "Config loaded from .env ($envFile)" "Info"
 
     # --- Validate required keys ---
-    # SteamUsername is required for Workshop downloads and for non-public
-    # Arma branches. Public dedicated-server installs use anonymous login.
+    # Arma 3 installs and Workshop downloads require a Steam account.
     $required = @("ServerInstallPath", "SteamCMDPath", "WorkshopStagingPath")
     foreach ($key in $required) {
         $prop = $config.PSObject.Properties[$key]
@@ -172,9 +171,19 @@ function Get-FrameworkConfig {
 
     # Warn if SteamUsername is still placeholder. Callers that require an
     # authenticated Steam session validate it as a hard requirement.
+    foreach ($key in @('ServerInstallPath','SteamCMDPath','WorkshopStagingPath','InstanceDataPath','ReforgerInstallPath')) {
+        $path = $config.$key
+        if (-not $path) { continue }
+        if ($path -notmatch '^/[^/]' -or $path -match '["\\\x00-\x1f]') {
+            throw "$key requires an absolute Ubuntu path."
+        }
+        $normalized = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($path))
+        if ($normalized -eq '/') { throw "$key must name a dedicated directory." }
+        $config.$key = $normalized
+    }
     $steamUser = $config.PSObject.Properties["SteamUsername"]
     if (-not $steamUser -or [string]::IsNullOrWhiteSpace($steamUser.Value)) {
-        Write-Log "STEAM_USERNAME is not set in .env. It is required for Workshop sync and non-public branches." "Warning"
+        Write-Log "STEAM_USERNAME is not set in .env. It is required for Arma 3 installs and Workshop sync." "Warning"
     } elseif ($steamUser.Value -eq "your_steam_username") {
         Write-Log "STEAM_USERNAME is still set to the placeholder value. Edit your .env before authenticated Steam operations." "Warning"
     }
@@ -370,108 +379,6 @@ function Read-SteamPassword {
 }
 
 # ---------------------------------------------------------------------------
-# Detached process launcher (SSH-safe)
-# ---------------------------------------------------------------------------
-
-function Start-DetachedProcess {
-    <#
-    .SYNOPSIS
-        Start a process fully detached from the current SSH job object.
-
-    .DESCRIPTION
-        Standard Start-Process inherits the SSH session's Windows Job Object.
-        When the SSH connection closes, Windows terminates every process in that
-        job — including the game server.
-
-        This function calls CreateProcess() with CREATE_BREAKAWAY_FROM_JOB so
-        the new process is outside the SSH job and survives the session end.
-
-    .PARAMETER FilePath
-        Full path to the executable.
-
-    .PARAMETER ArgumentList
-        Array of arguments to pass. They are joined with spaces.
-
-    .PARAMETER WorkingDirectory
-        Working directory for the new process.
-
-    .OUTPUTS
-        PID of the new process as [int].
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)] [string]   $FilePath,
-        [string[]]                         $ArgumentList    = @(),
-        [string]                           $WorkingDirectory = $PWD.Path
-    )
-
-    # Define the Win32 shim only once per PowerShell session
-    if (-not ([System.Management.Automation.PSTypeName]'Arma3.ProcessHelper').Type) {
-        Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-namespace Arma3 {
-    public class ProcessHelper {
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        public struct STARTUPINFO {
-            public int    cb;
-            public string lpReserved, lpDesktop, lpTitle;
-            public uint   dwX, dwY, dwXSize, dwYSize;
-            public uint   dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
-            public short  wShowWindow, cbReserved2;
-            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        public struct PROCESS_INFORMATION {
-            public IntPtr hProcess, hThread;
-            public uint   dwProcessId, dwThreadId;
-        }
-        [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
-        public static extern bool CreateProcess(
-            string lpApplicationName, string lpCommandLine,
-            IntPtr lpProcessAttributes, IntPtr lpThreadAttributes,
-            bool bInheritHandles, uint dwCreationFlags,
-            IntPtr lpEnvironment, string lpCurrentDirectory,
-            ref STARTUPINFO lpStartupInfo,
-            out PROCESS_INFORMATION lpProcessInformation);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        public static extern bool CloseHandle(IntPtr h);
-
-        // CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-        public const uint DETACH_FLAGS = 0x01000200u | 0x08000000u;
-    }
-}
-'@
-    }
-
-    $si       = New-Object Arma3.ProcessHelper+STARTUPINFO
-    $si.cb    = [System.Runtime.InteropServices.Marshal]::SizeOf($si)
-    $pi       = New-Object Arma3.ProcessHelper+PROCESS_INFORMATION
-    $cmdLine  = "`"$FilePath`"" + $(if ($ArgumentList) { " " + ($ArgumentList -join " ") } else { "" })
-
-    # Pass FilePath as lpApplicationName so Windows doesn't do a PATH search
-    # (paths with '#' or spaces fail when lpApplicationName is null).
-    # lpCommandLine still needs the exe as argv[0] for some programs.
-    $ok = [Arma3.ProcessHelper]::CreateProcess(
-        $FilePath, $cmdLine,
-        [IntPtr]::Zero, [IntPtr]::Zero,
-        $false, [Arma3.ProcessHelper]::DETACH_FLAGS,
-        [IntPtr]::Zero, $WorkingDirectory,
-        [ref]$si, [ref]$pi
-    )
-
-    if (-not $ok) {
-        $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        throw "CreateProcess failed (Win32 error $err): $(New-Object System.ComponentModel.Win32Exception($err))"
-    }
-
-    [Arma3.ProcessHelper]::CloseHandle($pi.hProcess) | Out-Null
-    [Arma3.ProcessHelper]::CloseHandle($pi.hThread)  | Out-Null
-
-    return [int]$pi.dwProcessId
-}
-
-# ---------------------------------------------------------------------------
 # SteamCMD script-file helper
 # ---------------------------------------------------------------------------
 
@@ -483,7 +390,7 @@ function Invoke-SteamCMD {
         without any shell escaping issues.
 
     .PARAMETER SteamCMDExe
-        Full path to steamcmd.exe.
+        Full path to steamcmd.sh.
     .PARAMETER Anonymous
         Use anonymous login. No Username / Password required.
         Suitable for App ID 233780 (Arma 3 Dedicated Server).
@@ -524,27 +431,9 @@ function Invoke-SteamCMD {
         exit 1
     }
 
-    # Ensure SteamCMD can find its data directories when running under a
-    # service account or SSH session that has no initialised user profile.
-    if (-not $env:APPDATA) {
-        $env:APPDATA = if ($env:USERPROFILE) {
-            Join-Path $env:USERPROFILE "AppData\Roaming"
-        } else { "$env:SystemRoot\Temp" }
-    }
-    if (-not $env:LOCALAPPDATA) {
-        $env:LOCALAPPDATA = if ($env:USERPROFILE) {
-            Join-Path $env:USERPROFILE "AppData\Local"
-        } else { "$env:SystemRoot\Temp" }
-    }
-    if (-not $env:TEMP) { $env:TEMP = "$env:SystemRoot\Temp" }
-    if (-not $env:TMP)  { $env:TMP  = $env:TEMP }
-    foreach ($d in @($env:APPDATA, $env:LOCALAPPDATA)) {
-        if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
-    }
-
-    # Write commands to a temporary script file.
-    # Using a file avoids all shell-quoting issues with special chars in passwords.
-    $scriptFile = [System.IO.Path]::GetTempFileName()
+    # SteamCMD reads credentials from a private temporary directory.
+    $tempDirectory = [IO.Directory]::CreateTempSubdirectory('arma-steam-')
+    $scriptFile = Join-Path $tempDirectory.FullName 'steamcmd.txt'
 
     try {
         if ($Anonymous) {
@@ -559,18 +448,20 @@ function Invoke-SteamCMD {
         $lines += $loginLine
         $lines += $Commands
         $lines += "quit"
-        Set-Content -Path $scriptFile -Value $lines -Encoding ASCII
+        Set-Content -LiteralPath $scriptFile -Value $lines -Encoding utf8NoBOM
 
-        $proc = Start-Process -FilePath $SteamCMDExe `
-                               -ArgumentList "+runscript `"$scriptFile`"" `
-                               -NoNewWindow -Wait -PassThru
-
-        return $proc.ExitCode
+        $startInfo = [Diagnostics.ProcessStartInfo]::new($SteamCMDExe)
+        $startInfo.UseShellExecute = $false
+        $startInfo.WorkingDirectory = Split-Path -Parent $SteamCMDExe
+        $startInfo.ArgumentList.Add('+runscript')
+        $startInfo.ArgumentList.Add($scriptFile)
+        $process = [Diagnostics.Process]::Start($startInfo)
+        try {
+            $process.WaitForExit()
+            return $process.ExitCode
+        } finally { $process.Dispose() }
     } finally {
-        # Always delete the script file – it may contain credentials
-        if (Test-Path $scriptFile) {
-            Remove-Item $scriptFile -Force -ErrorAction SilentlyContinue
-        }
+        $tempDirectory.Delete($true)
     }
 }
 
@@ -594,16 +485,16 @@ function Get-Arma3ServerBinary {
         [Parameter(Mandatory)]
         [string]$ServerInstallPath,
 
-        [ValidateSet("public", "profiling", "development")]
+        [ValidateSet("public", "profiling")]
         [string]$Branch = "public"
     )
 
     # A profiling profile must never silently start the stable executable. A
     # missing profiling binary indicates an incomplete or wrong branch install.
     $candidates = if ($Branch -eq "profiling") {
-        @("arma3serverprofiling_x64.exe")
+        @("arma3serverprofiling_x64")
     } else {
-        @("arma3server_x64.exe")
+        @("arma3server_x64")
     }
 
     foreach ($bin in $candidates) {
@@ -614,7 +505,7 @@ function Get-Arma3ServerBinary {
     }
 
     Write-Log "No Arma 3 server binary found in '$ServerInstallPath'." "Error"
-    Write-Log "Run .\setup\Install-Framework.ps1 first." "Error"
+    Write-Log "Run ./setup/Install-Framework.ps1 first." "Error"
     exit 1
 }
 
@@ -663,7 +554,7 @@ function Get-ServerProcesses {
     .SYNOPSIS
         Returns all running arma3server* processes.
     #>
-    return Get-Process -Name "arma3server*" -ErrorAction SilentlyContinue
+    Get-GameProcesses -Game arma3
 }
 
 function Enter-FrameworkMaintenanceLock {
@@ -812,5 +703,6 @@ function Get-AvailableProfiles {
     return @()
 }
 
+. (Join-Path $PSScriptRoot 'Linux.ps1')
 . (Join-Path $PSScriptRoot 'Instances.ps1')
 . (Join-Path $PSScriptRoot 'Reforger.ps1')

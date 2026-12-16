@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ import discord
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bot"))
 os.environ.update(DISCORD_BOT_TOKEN="test", DISCORD_GUILD_ID="10", BOT_ACCESS_CONFIG="",
-                  BOT_SSH_USER="test", BOT_SCRIPTS_PATH=r"C:\Test # Framework", DISCORD_ADMIN_ROLE_IDS="")
+                  BOT_SSH_USER="test", BOT_SCRIPTS_PATH="/tmp/Test # Framework", DISCORD_ADMIN_ROLE_IDS="")
 from access import AccessPolicy, valid_profile
 import config
 from jobs import JobRunner, JobStore
@@ -90,12 +91,12 @@ class CommandTests(unittest.TestCase):
                 ssh_helper.build_ps_invocation(script, args)
 
     def test_server_update_accepts_only_known_branch_values(self):
-        for branch in ("public", "profiling", "development"):
+        for branch in ("public", "profiling"):
             with self.subTest(branch=branch):
                 code = ssh_helper.build_ps_invocation("setup/Update-Server.ps1", {"Branch": branch})
                 payload = re.search(r"FromBase64String\('([^']+)'\)", code)[1]
                 self.assertEqual(json.loads(base64.b64decode(payload)), {"Branch": branch})
-        for branch in ("", "Public", "unknown", "public -StopFirst", "public; exit", True, 1, None):
+        for branch in ("", "Public", "development", "unknown", "public -StopFirst", "public; exit", True, 1, None):
             with self.subTest(branch=branch), self.assertRaises(ValueError):
                 ssh_helper.build_ps_invocation("setup/Update-Server.ps1", {"Branch": branch})
         for script, parameters in [
@@ -105,7 +106,7 @@ class CommandTests(unittest.TestCase):
             with self.subTest(script=script), self.assertRaises(ValueError):
                 ssh_helper.build_ps_invocation(script, parameters)
 
-    @unittest.skipUnless(sys.platform == "win32", "PowerShell boundary integration test")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("pwsh"), "PowerShell boundary integration test")
     def test_powershell_preserves_values_and_exit_codes(self):
         with tempfile.TemporaryDirectory(prefix="arma-quote-#-") as folder:
             root = Path(folder) / "owner's framework"
@@ -116,7 +117,7 @@ class CommandTests(unittest.TestCase):
             with patch.object(config, "SCRIPTS_PATH", str(root)):
                 ps = ssh_helper.build_ps_invocation("mods/Import-Preset.ps1", {"Profile": "main", "PresetFile": value})
             encoded = base64.b64encode(ps.encode("utf-16-le")).decode()
-            result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], capture_output=True, text=True, timeout=20)
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 7, result.stderr)
             self.assertEqual(result.stdout.strip(), value)
 
@@ -125,7 +126,7 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(ssh_helper._connection_params()["known_hosts"], config.SSH_KNOWN_HOSTS)
             self.assertIsNotNone(ssh_helper._connection_params()["known_hosts"])
 
-    @unittest.skipUnless(sys.platform == "win32", "PowerShell error reporting integration test")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("pwsh"), "PowerShell error reporting integration test")
     def test_host_error_preserves_location_without_clixml_or_source_text(self):
         with tempfile.TemporaryDirectory(prefix="arma-error-#-") as folder:
             root = Path(folder) / "owner's framework"
@@ -156,7 +157,7 @@ class CommandTests(unittest.TestCase):
             for noise in ("CLIXML", "<Objs", "PRIVATE_SOURCE_MARKER", "FromBase64String", "WriteErrorException"):
                 self.assertNotIn(noise, output)
 
-    @unittest.skipUnless(sys.platform == "win32", "PowerShell output integration test")
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("pwsh"), "PowerShell output integration test")
     def test_plain_output_preserves_json_and_native_exit_code(self):
         async def execute_locally(command):
             result = subprocess.run(command.split(), capture_output=True, text=True, encoding="utf-8", timeout=20)

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Profile,
@@ -16,18 +16,16 @@ try {
     $prof = Get-Profile $Profile
     if ($prof.Game -ne 'arma3') { throw 'This headless-client command supports Arma 3 profiles.' }
     $processes = @(Get-InstanceProcesses $prof)
-    $main = @($processes | Where-Object { '-client' -notin @(Get-ArmaCommandArguments $_.CommandLine) })
+    $main = @($processes | Where-Object { -not $_.Headless })
     if ($main.Count -ne 1) { throw 'Exactly one server process must be running for this instance.' }
-    $headless = @($processes | Where-Object { '-client' -in @(Get-ArmaCommandArguments $_.CommandLine) })
+    $headless = @($processes | Where-Object { $_.Headless })
     if ($headless.Count -ge $prof.HeadlessClientCount -or $HCIndex -gt $prof.HeadlessClientCount) { throw 'The approved headless client count would be exceeded.' }
     foreach ($process in $headless) {
-        if ("-name=HC$HCIndex" -in @(Get-ArmaCommandArguments $process.CommandLine)) { throw 'This headless client is already running.' }
+        if ($process.Unit -ceq (Get-GameServiceName $Profile $HCIndex)) { throw 'This headless client is already running.' }
     }
-    $total = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'arma3server%'" | Where-Object {
-        '-client' -in @(Get-ArmaCommandArguments $_.CommandLine)
-    }).Count
+    $total = @(Get-FrameworkGameProcesses | Where-Object Headless).Count
     if ($total -ge (Get-ConfiguredLimit $config 'MaxTotalHeadlessClients' 4)) { throw 'Headless client capacity exceeded.' }
-    $processId = Start-InstanceHeadless $prof $config $HCIndex
+    $processId = Start-InstanceHeadless $prof $HCIndex
     Write-Log "HC $HCIndex started for '$Profile' (PID: $processId)." 'Success'
     if ($PassThru) { $processId }
 } finally { Exit-FrameworkMaintenanceLock -Lock $lock -Config $config }

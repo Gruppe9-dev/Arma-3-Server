@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 [CmdletBinding()]
 param([string]$Profile)
 Set-StrictMode -Version Latest
@@ -10,7 +10,7 @@ foreach ($name in $names) {
     $prof = Get-Profile $name
     $owned = @(Get-InstanceProcesses $prof)
     $reforger = $prof.Game -eq 'reforger'
-    $main = @($owned | Where-Object { $reforger -or '-client' -notin @(Get-ArmaCommandArguments $_.CommandLine) })
+    $main = @($owned | Where-Object { -not $_.Headless })
     $ram = 0L; $cpu = 0.0; $uptime = 0
     $samples = @{}
     foreach ($item in $owned) {

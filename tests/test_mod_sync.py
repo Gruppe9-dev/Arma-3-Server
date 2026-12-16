@@ -23,6 +23,7 @@ function Get-Profile { param($ProfileName) return (Get-Content "$fixture\profile
 function Get-ProfileWorkshopEntries { param($Profile) $Profile.WorkshopIds }
 function Get-SharedWorkshopCatalog { param($AdditionalEntries) }
 function Get-ServerProcesses { }
+function Assert-NoSymbolicLink { param($Path) }
 function Assert-ServersIdle { }
 function Read-SteamPassword { param($Username,$Config) return 'fixture-password' }
 function Invoke-RestMethod {
@@ -36,16 +37,16 @@ function Invoke-SteamCMD {
     foreach ($command in $Commands) {
         if ($command -notmatch '^workshop_download_item 107410 (\d+) validate$') { throw 'Unexpected Steam command' }
         $id=$Matches[1]
-        $path=Join-Path $fixture "workshop\steamapps\workshop\content\107410\$id"
+        $path=Join-Path $fixture "workshop/steamapps/workshop/content/107410/$id"
         New-Item -ItemType Directory -Path $path -Force | Out-Null
-        Set-Content -LiteralPath (Join-Path $path 'fixture.pbo') -Value "updated-$id"
+        Set-Content -LiteralPath (Join-Path $path 'Fixture.PBO') -Value "updated-$id"
     }
     return 0
 }
 '''
 
 
-@unittest.skipUnless(sys.platform == "win32", "PowerShell sync integration")
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("pwsh"), "PowerShell sync integration")
 class ModSyncTests(unittest.TestCase):
     def run_sync(self, *, failed=False, update=False, excluded=False, check_only=False, sync=False, download_failure=False):
         with tempfile.TemporaryDirectory(prefix="arma-sync-tests-") as folder:
@@ -54,7 +55,7 @@ class ModSyncTests(unittest.TestCase):
                 (root / name).mkdir()
             shutil.copyfile(Path(__file__).resolve().parents[1] / "mods/Sync-Mods.ps1", root / "mods/Sync-Mods.ps1")
             (root / "scripts/Common.ps1").write_text(COMMON, encoding="utf-8-sig")
-            (root / "steamcmd/steamcmd.exe").write_text("never executed")
+            (root / "steamcmd/steamcmd.sh").write_text("never executed")
             if download_failure:
                 (root / "fail-download").touch()
             mods = [{"Id": "100", "FolderName": "@available"}]
@@ -71,7 +72,7 @@ class ModSyncTests(unittest.TestCase):
             (root / "metadata.json").write_text(json.dumps({"response": {"publishedfiledetails": details}}))
             (root / "workshop/workshop-deploy-state.json").write_text(json.dumps({"100": {"TimeUpdated": 1}}))
             (root / "mods/update-exclusions.json").write_text(json.dumps({"WorkshopIds": ["100"] if excluded else []}))
-            result = subprocess.run([os.environ.get("ARMA_TEST_POWERSHELL", "powershell.exe"),
+            result = subprocess.run([os.environ.get("ARMA_TEST_POWERSHELL", "pwsh"),
                                      "-NoProfile", "-NonInteractive", "-File", str(root / "mods/Sync-Mods.ps1"),
                                      "-Profile", "fixture", *( ["-Force"] if sync else ["-Update"] ),
                                      *( ["-CheckOnly"] if check_only else [] )], capture_output=True, text=True, timeout=30)

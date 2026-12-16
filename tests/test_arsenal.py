@@ -18,7 +18,7 @@ os.environ.update(
     DISCORD_GUILD_ID="10",
     BOT_ACCESS_CONFIG="",
     BOT_SSH_USER="test",
-    BOT_SCRIPTS_PATH=r"C:\Test # Framework",
+    BOT_SCRIPTS_PATH="/tmp/Test # Framework",
     DISCORD_ADMIN_ROLE_IDS="",
     BOT_ARSENAL_ENABLED="false",
 )

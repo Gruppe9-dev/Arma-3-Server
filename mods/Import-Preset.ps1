@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 7.4
 <#
 .SYNOPSIS
     Imports an Arma 3 Launcher HTML preset file into a server profile.
@@ -28,16 +28,16 @@
 
 .EXAMPLE
     # Import into the main profile (replaces mod list)
-    .\Import-Preset.ps1 -PresetFile "C:\Users\me\Downloads\MyPreset.html" -Profile main
+    ./Import-Preset.ps1 -PresetFile "/home/arma/presets/MyPreset.html" -Profile main
 
     # Merge new mods into the tvt profile without removing existing ones
-    .\Import-Preset.ps1 -PresetFile "C:\Users\me\Downloads\MyPreset.html" -Profile tvt -Merge
+    ./Import-Preset.ps1 -PresetFile "/home/arma/presets/MyPreset.html" -Profile tvt -Merge
 
     # Preview what would be imported
-    .\Import-Preset.ps1 -PresetFile "C:\Users\me\Downloads\MyPreset.html" -Profile main -WhatIf
+    ./Import-Preset.ps1 -PresetFile "/home/arma/presets/MyPreset.html" -Profile main -WhatIf
 
     # Import and immediately download all mods
-    .\Import-Preset.ps1 -PresetFile "C:\Users\me\Downloads\MyPreset.html" -Profile main -SyncAfter
+    ./Import-Preset.ps1 -PresetFile "/home/arma/presets/MyPreset.html" -Profile main -SyncAfter
 #>
 
 [CmdletBinding(SupportsShouldProcess)]
@@ -61,7 +61,7 @@ $ErrorActionPreference = "Stop"
 # ---------------------------------------------------------------------------
 $ScriptRoot    = Split-Path -Parent $MyInvocation.MyCommand.Path
 $FrameworkRoot = Split-Path -Parent $ScriptRoot
-. (Join-Path $FrameworkRoot "scripts\Common.ps1")
+. (Join-Path $FrameworkRoot "scripts/Common.ps1")
 
 $RequiredServerMods = @()
 
@@ -136,9 +136,9 @@ function ConvertTo-FolderName {
     #>
     param([string]$DisplayName)
 
-    # Remove/replace characters that are unsafe in Windows folder names
+    # Keep launcher display names within the framework folder-name allowlist
     $safe = $DisplayName.Trim()
-    $safe = $safe -replace '[:\\/*?"<>|]', ''   # forbidden Windows chars
+    $safe = $safe -replace '[:\\/*?"<>|]', ''
     $safe = $safe -replace '[\s\-]+', '_'        # spaces and hyphens -> underscore
     $safe = $safe -replace '[^\w]', ''           # remove remaining non-word chars
     $safe = $safe -replace '_+', '_'             # collapse multiple underscores
@@ -299,7 +299,7 @@ if ($SyncAfter) {
     Write-Log "" "Info"
     Write-Log "=== Starting Sync-Mods.ps1 -Profile $Profile ===" "Header"
     $syncScript = Join-Path $ScriptRoot "Sync-Mods.ps1"
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $syncScript -Profile $Profile
+    & pwsh -NoProfile -NonInteractive -File $syncScript -Profile $Profile
     if ($LASTEXITCODE -ne 0) { throw 'The preset was imported, but Workshop synchronization failed.' }
 }
 
@@ -308,4 +308,4 @@ if ($SyncAfter) {
 # ---------------------------------------------------------------------------
 Write-Log "" "Info"
 Write-Log "=== Import Complete ===" "Header"
-Write-Log "Next step: .\mods\Sync-Mods.ps1 -Profile $Profile" "Info"
+Write-Log "Next step: ./mods/Sync-Mods.ps1 -Profile $Profile" "Info"

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 <# .SYNOPSIS
 Replace the Workshop mod list of one stopped Reforger instance using a JSON array
 exported by Reforger's Mod Manager.
@@ -10,7 +10,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\Common.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/Common.ps1')
 $config = Get-FrameworkConfig
 $export = Read-ReforgerJson -Path $ModFile -ModList
 if ($export.PSObject.Properties.Name -cnotcontains 'mods' -or @($export.PSObject.Properties).Count -ne 1) {

@@ -7,7 +7,7 @@ __pycache__/
 *.pyc
 *.pyo
 
-# Local env file — also volume-mounted
+# Local env file
 .env
 
 # Runtime logs (written inside the container to /app/logs/)

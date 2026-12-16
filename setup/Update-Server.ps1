@@ -1,17 +1,15 @@
-﻿#Requires -Version 5.1
+#Requires -Version 7.4
 <#
 .SYNOPSIS
     Updates the Arma 3 Dedicated Server via SteamCMD. Supports branch switching.
 
 .DESCRIPTION
-    Updates the public dedicated-server package (App ID 233780) anonymously.
-    Profiling and development branches use the full Arma 3 package (App ID
-    107410) and the Steam account configured in .env.
-    Can switch between branches (public / profiling / development).
+    Updates the Linux dedicated-server package (App ID 233780) from the
+    public or profiling branch using the Steam account configured in .env.
     Stops running server processes before updating if -StopFirst is specified.
 
 .PARAMETER Branch
-    Target Steam branch. Valid values: "public", "profiling", "development".
+    Target Steam branch. Valid values: "public" or "profiling".
     Omit to use SERVER_UPDATE_BRANCH from .env, then the branch recorded by the
     last successful framework update. Defaults to public when neither exists.
 
@@ -22,14 +20,14 @@
     Pass the 'validate' flag to SteamCMD (verifies all files, slower but thorough).
 
 .EXAMPLE
-    .\Update-Server.ps1
-    .\Update-Server.ps1 -Branch profiling
-    .\Update-Server.ps1 -Branch public -StopFirst -Validate
+    ./Update-Server.ps1
+    ./Update-Server.ps1 -Branch profiling
+    ./Update-Server.ps1 -Branch public -StopFirst -Validate
 #>
 
 [CmdletBinding()]
 param(
-    [ValidateSet("public", "profiling", "development")]
+    [ValidateSet("public", "profiling")]
     [string]$Branch,
 
     [switch]$StopFirst,
@@ -44,7 +42,7 @@ $ErrorActionPreference = "Stop"
 # ---------------------------------------------------------------------------
 $ScriptRoot    = Split-Path -Parent $MyInvocation.MyCommand.Path
 $FrameworkRoot = Split-Path -Parent $ScriptRoot
-$CommonScript  = Join-Path $FrameworkRoot "scripts\Common.ps1"
+$CommonScript  = Join-Path $FrameworkRoot "scripts/Common.ps1"
 
 if (-not (Test-Path $CommonScript)) {
     Write-Error "Common.ps1 not found at '$CommonScript'."
@@ -57,7 +55,7 @@ $maintenanceLock = Enter-FrameworkMaintenanceLock -Config $Config -Purpose "serv
 if (-not $maintenanceLock) { throw 'Another framework operation is running.' }
 try {
 $branchMarkerPath = Join-Path $Config.ServerInstallPath ".arma3-server-branch"
-$validBranches = @("public", "profiling", "development")
+$validBranches = @("public", "profiling")
 
 if ($Branch) {
     $targetBranch = $Branch
@@ -65,7 +63,7 @@ if ($Branch) {
     $targetBranch = $Config.ServerUpdateBranch.Trim().ToLowerInvariant()
     if ($targetBranch -notin $validBranches) {
         Write-Log "Invalid SERVER_UPDATE_BRANCH '$targetBranch' in .env." "Error"
-        Write-Log "Use public, profiling, or development." "Error"
+        Write-Log "Select public or profiling for Ubuntu." "Error"
         exit 1
     }
     Write-Log "Branch loaded from .env: $targetBranch" "Info"
@@ -73,7 +71,7 @@ if ($Branch) {
     $targetBranch = (Get-Content -LiteralPath $branchMarkerPath -Raw).Trim()
     if ($targetBranch -notin $validBranches) {
         Write-Log "Invalid branch marker '$targetBranch' at '$branchMarkerPath'." "Error"
-        Write-Log "Run again with -Branch public, -Branch profiling, or -Branch development." "Error"
+        Write-Log "Run again with -Branch public or -Branch profiling." "Error"
         exit 1
     }
     Write-Log "Branch loaded from marker: $targetBranch" "Info"
@@ -87,47 +85,33 @@ if ($Branch) {
 # ---------------------------------------------------------------------------
 if ($StopFirst) {
     Write-Log "Stopping running Arma 3 server processes..." "Info"
-    $procs = @(Get-Process -Name "arma3server*" -ErrorAction SilentlyContinue)
-    if ($procs) {
-        $procs | Stop-Process -Force
-        Write-Log "Stopped $($procs.Count) process(es)." "Success"
-        Start-Sleep -Seconds 3
-    } else {
-        Write-Log "No running arma3server processes found." "Info"
-    }
+    Get-FrameworkGameProcesses | Where-Object { (Split-Path -Leaf $_.ExecutablePath) -like 'arma3server*' } |
+        Sort-Object Headless -Descending | ForEach-Object { Stop-GameService $_.Unit }
 }
 
 # ---------------------------------------------------------------------------
 # Build SteamCMD arguments
 # ---------------------------------------------------------------------------
 Assert-ServersIdle
-$steamCmdExe = Join-Path $Config.SteamCMDPath "steamcmd.exe"
+$steamCmdExe = Join-Path $Config.SteamCMDPath "steamcmd.sh"
 if (-not (Test-Path $steamCmdExe)) {
-    Write-Log "steamcmd.exe not found at '$steamCmdExe'." "Error"
-    Write-Log "Run .\setup\Install-Framework.ps1 first." "Error"
+    Write-Log "steamcmd.sh not found at '$steamCmdExe'." "Error"
+    Write-Log "Run ./setup/Install-Framework.ps1 first." "Error"
     exit 1
 }
 
-# App ID 233780 provides the public dedicated-server package anonymously.
-# Non-public branches are distributed through the full Arma 3 app and require
-# an account that owns Arma 3.
-$requiresSteamAccount = $targetBranch -ne "public"
-$appId = if ($requiresSteamAccount) { 107410 } else { 233780 }
+# Both native server depots are published under the dedicated-server app.
+$appId = 233780
 $appUpdateCmd = "app_update $appId -beta $targetBranch"
 
 Write-Log "Branch: $targetBranch" "Info"
 Write-Log "Steam App ID: $appId" "Info"
 
-$steamUser = ""
-$steamPass = ""
-if ($requiresSteamAccount) {
-    $steamUser = $Config.SteamUsername
-    if ([string]::IsNullOrWhiteSpace($steamUser) -or $steamUser -eq "your_steam_username") {
-        Write-Log "Branch '$targetBranch' requires STEAM_USERNAME in .env." "Error"
-        exit 1
-    }
-    $steamPass = Read-SteamPassword -Username $steamUser -Config $Config
+$steamUser = $Config.SteamUsername
+if ([string]::IsNullOrWhiteSpace($steamUser) -or $steamUser -eq "your_steam_username") {
+    throw 'Set STEAM_USERNAME in .env to a Steam account that owns Arma 3.'
 }
+$steamPass = Read-SteamPassword -Username $steamUser -Config $Config
 
 if ($Validate) {
     $appUpdateCmd += " validate"
@@ -142,17 +126,17 @@ Write-Log "Target: $($Config.ServerInstallPath)" "Info"
 
 $steamCmdParams = @{
     SteamCMDExe      = $steamCmdExe
-    PreLoginCommands = @("force_install_dir `"$($Config.ServerInstallPath)`"")
+    Username         = $steamUser
+    Password         = $steamPass
+    PreLoginCommands = @('@ShutdownOnFailedCommand 1', '@NoPromptForPassword 1', "force_install_dir `"$($Config.ServerInstallPath)`"")
     Commands         = @($appUpdateCmd)
 }
 
-if ($requiresSteamAccount) {
-    $steamCmdParams.Username = $steamUser
-    $steamCmdParams.Password = $steamPass
-} else {
-    $steamCmdParams.Anonymous = $true
-}
-
+Assert-PathHasNoLinks $Config.ServerInstallPath
+New-Item -ItemType Directory -Path $Config.ServerInstallPath -Force | Out-Null
+$updateMarker = Join-Path $Config.ServerInstallPath '.framework-update-incomplete'
+Assert-PathHasNoLinks $updateMarker
+New-Item -ItemType File -Path $updateMarker -Force | Out-Null
 $exitCode = Invoke-SteamCMD @steamCmdParams
 
 if ($exitCode -ne 0) {
@@ -161,9 +145,9 @@ if ($exitCode -ne 0) {
 }
 
 $expectedBinaryName = if ($targetBranch -eq "profiling") {
-    "arma3serverprofiling_x64.exe"
+    "arma3serverprofiling_x64"
 } else {
-    "arma3server_x64.exe"
+    "arma3server_x64"
 }
 $expectedBinaryPath = Join-Path $Config.ServerInstallPath $expectedBinaryName
 
@@ -174,26 +158,13 @@ if (-not (Test-Path -LiteralPath $expectedBinaryPath)) {
 
 Set-Content -LiteralPath $branchMarkerPath -Value $targetBranch -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $Config.ServerInstallPath "appid") -Value $appId -Encoding ASCII
+# SteamCMD installs the tool app. The running game uses the Arma 3 Steam ID.
+Set-Content -LiteralPath (Join-Path $Config.ServerInstallPath "steam_appid.txt") -Value 107410 -Encoding ASCII
+Remove-Item -LiteralPath $updateMarker -Force
 
 Write-Log "Server update complete." "Success"
 Write-Log "Recorded installed branch: $targetBranch" "Info"
 
-# ---------------------------------------------------------------------------
-# Report installed binary versions
-# ---------------------------------------------------------------------------
-$binaries = @(
-    "arma3server_x64.exe",
-    "arma3serverprofiling_x64.exe"
-)
-
-Write-Log "" "Info"
-Write-Log "Installed binaries:" "Info"
-foreach ($bin in $binaries) {
-    $binPath = Join-Path $Config.ServerInstallPath $bin
-    if (Test-Path $binPath) {
-        $ver = (Get-Item $binPath).VersionInfo.FileVersion
-        Write-Log "  $bin  (version: $ver)" "Info"
-    }
-}
+Write-Log "Installed binary: $expectedBinaryPath"
 
 } finally { Exit-FrameworkMaintenanceLock -Lock $maintenanceLock -Config $Config }

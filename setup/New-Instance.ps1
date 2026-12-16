@@ -1,8 +1,7 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 <# .SYNOPSIS
-Create an isolated instance sharing the existing engine and mods. Does not
-download Arma, start a server, create a Windows account, or modify the firewall.
-Use -MigrateExisting only with a stopped existing profile; its source files remain.
+Create an isolated instance sharing the existing engine and mods.
+Use -MigrateExisting with a stopped legacy profile to copy its configuration.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -10,16 +9,15 @@ param(
     [ValidateRange(1024,65531)][int]$Port = 2402,
     [ValidatePattern('^(?:_template|[a-z0-9][a-z0-9_-]{0,63})$')][string]$SourceProfile = '_template',
     [switch]$MigrateExisting,
-    [switch]$CopyMissions,
-    [string]$BotUser = ''
+    [switch]$CopyMissions
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-. (Join-Path $root 'scripts\Common.ps1')
+. (Join-Path $root 'scripts/Common.ps1')
 $config = Get-FrameworkConfig
-$control = Join-Path $root "profiles\$Profile"
-$source = if ($MigrateExisting) { $control } else { Join-Path $root "profiles\$SourceProfile" }
+$control = Join-Path $root "profiles/$Profile"
+$source = if ($MigrateExisting) { $control } else { Join-Path $root "profiles/$SourceProfile" }
 $sourceJson = Join-Path $source 'profile.json'
 if (-not (Test-Path -LiteralPath $sourceJson)) { throw 'Source profile does not exist.' }
 if ((Test-Path -LiteralPath $control) -and -not $MigrateExisting) { throw 'Profile already exists. Choose another ID or explicitly migrate it.' }
@@ -40,20 +38,20 @@ try {
     if (-not $MigrateExisting -and (Test-Path -LiteralPath $control)) { throw 'Profile was created by another operation. Refusing to overwrite it.' }
     Assert-ProfilePortsAvailable $Profile ($Port..($Port + 4))
     New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
-    if ((Get-PathFileSystem $dataRoot) -ne 'NTFS') { throw 'INSTANCE_DATA_PATH must be on NTFS.' }
+    Assert-PathHasNoLinks $dataRoot
     if ($MigrateExisting) {
-        $backupDir = Join-Path $root ".state\$Profile\migration"
+        $backupDir = Join-Path $root ".state/$Profile/migration"
         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
         Copy-Item -LiteralPath $sourceJson -Destination (Join-Path $backupDir ('profile-' + (Get-Date -Format 'yyyyMMddHHmmss') + '.json'))
     }
-    $editable = Join-Path $instanceDir 'files\profile'
-    $missions = Join-Path $instanceDir 'files\mpmissions'
-    $runtimeProfiles = Join-Path $instanceDir 'runtime\profiles'
+    $editable = Join-Path $instanceDir 'files/profile'
+    $missions = Join-Path $instanceDir 'files/mpmissions'
+    $runtimeProfiles = Join-Path $instanceDir 'runtime/profiles'
     foreach ($path in @($editable,$missions,$runtimeProfiles,$control)) { New-Item -ItemType Directory -Path $path -Force | Out-Null }
     foreach ($name in @('server.cfg','basic.cfg','userconfig')) {
         $path = Join-Path $source $name
         if (Test-Path -LiteralPath $path) {
-            Assert-NoReparsePoint $path
+            Assert-NoSymbolicLink $path
             Copy-Item -LiteralPath $path -Destination $editable -Recurse
         }
     }
@@ -62,26 +60,31 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $editable "$Profile.Arma3Profile")
         }
     }
-    # Arma writes named profiles and persistent saves under -profiles/Users/name.
-    # Preserve the actual legacy user tree, not only flat template files.
-    $sourceUsers = Join-Path $source 'Users'
-    if ($MigrateExisting -and (Test-Path -LiteralPath $sourceUsers)) {
-        Assert-NoReparsePoint $sourceUsers
-        Copy-Item -LiteralPath $sourceUsers -Destination $runtimeProfiles -Recurse
-    }
+    # Import the native profile data or the Windows named profile directory.
     $sourceName = if ($MigrateExisting) { $Profile } else { $SourceProfile }
-    $sourceDifficulty = Join-Path $source "Users\$sourceName\$sourceName.Arma3Profile"
+    $nativeUser = Get-ArmaProfileDirectory $source $sourceName
+    $windowsUser = Join-Path $source "Users/$sourceName"
+    $sourceUser = if (Test-Path -LiteralPath $nativeUser) { $nativeUser } else { $windowsUser }
+    $sourceDifficulty = Join-Path $sourceUser "$sourceName.Arma3Profile"
     if (Test-Path -LiteralPath $sourceDifficulty) {
         Copy-Item -LiteralPath $sourceDifficulty -Destination (Join-Path $editable "$Profile.Arma3Profile") -Force
     }
     if ($MigrateExisting) {
+        $targetUser = Get-ArmaProfileDirectory $runtimeProfiles $Profile
+        New-Item -ItemType Directory -Path $targetUser -Force | Out-Null
+        if (Test-Path -LiteralPath $sourceUser) {
+            Assert-NoSymbolicLink $sourceUser
+            Get-ChildItem -LiteralPath $sourceUser -Force | Copy-Item -Destination $targetUser -Recurse
+        }
         foreach ($save in @(Get-ChildItem -LiteralPath $source -File -Filter '*.vars.Arma3Profile')) {
-            Copy-Item -LiteralPath $save.FullName -Destination $runtimeProfiles
+            if (-not (Test-Path -LiteralPath (Join-Path $targetUser $save.Name))) {
+                Copy-Item -LiteralPath $save.FullName -Destination $targetUser
+            }
         }
     }
     if ($CopyMissions) {
         $sharedMissions = Join-Path $config.ServerInstallPath 'mpmissions'
-        Assert-NoReparsePoint $sharedMissions
+        Assert-NoSymbolicLink $sharedMissions
         if (Test-Path -LiteralPath $sharedMissions) {
             Get-ChildItem -LiteralPath $sharedMissions | Copy-Item -Destination $missions -Recurse
         }
@@ -99,11 +102,6 @@ try {
     $targetJson = Join-Path $control 'profile.json'
     $definition | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath "$targetJson.tmp" -Encoding UTF8
     Move-Item -LiteralPath "$targetJson.tmp" -Destination $targetJson -Force
-    if ($BotUser) {
-        $account = Get-LocalUser -Name $BotUser -ErrorAction Stop
-        & icacls.exe $instanceDir /grant:r "*$($account.SID.Value):(OI)(CI)M" | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not grant bot access to instance runtime data.' }
-    }
-    Write-Log "Created instance '$Profile'. SFTP data: $($instanceDir)\files" 'Success'
+    Write-Log "Created instance '$Profile'. SFTP data: $($instanceDir)/files" 'Success'
     Write-Log 'Review server.cfg passwords, approved mods, and Discord access before starting.'
 } finally { Exit-FrameworkMaintenanceLock $lock $config }

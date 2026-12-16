@@ -1,13 +1,13 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 # Uses a temporary executable that only sleeps and never contacts the network.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('/') + '/'
 $fixture = Join-Path $tempRoot ('reforger-framework-tests-' + [Guid]::NewGuid().ToString('N'))
-$checkout = Join-Path $fixture 'checkout with # spaces'
+$checkout = Join-Path $fixture 'checkout with # and % spaces'
 $install = Join-Path $fixture 'reforger'
-$stop = Join-Path $checkout 'scripts\Stop-Server.ps1'
+$stop = Join-Path $checkout 'scripts/Stop-Server.ps1'
 $script:checks = 0
 
 function Assert-Test {
@@ -24,7 +24,7 @@ function Assert-Rejected {
 }
 
 function Read-TestStatus {
-    $records = @(& (Join-Path $checkout 'scripts\Get-ServerStatus.ps1') | Where-Object { $_ -like 'INSTANCE_JSON=*' })
+    $records = @(& (Join-Path $checkout 'scripts/Get-ServerStatus.ps1') | Where-Object { $_ -like 'INSTANCE_JSON=*' })
     return ($records[0].Substring('INSTANCE_JSON='.Length) | ConvertFrom-Json)
 }
 
@@ -33,17 +33,17 @@ try {
     foreach ($name in @('scripts','setup','mods')) { Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $checkout -Recurse }
     $profiles = Join-Path $checkout 'profiles'
     New-Item -ItemType Directory -Path $profiles | Out-Null
-    Copy-Item -LiteralPath (Join-Path $repo 'profiles\_reforger') -Destination $profiles -Recurse
-    Copy-Item -LiteralPath (Join-Path $repo 'profiles\_template') -Destination (Join-Path $profiles 'arma3-fixture') -Recurse
-    @("SERVER_INSTALL_PATH=$fixture\arma3", "STEAMCMD_PATH=$fixture\steamcmd",
-        "WORKSHOP_STAGING_PATH=$fixture\workshop", "INSTANCE_DATA_PATH=$fixture\instance data",
+    Copy-Item -LiteralPath (Join-Path $repo 'profiles/_reforger') -Destination $profiles -Recurse
+    Copy-Item -LiteralPath (Join-Path $repo 'profiles/_template') -Destination (Join-Path $profiles 'arma3-fixture') -Recurse
+    @("SERVER_INSTALL_PATH=$fixture/arma3", "STEAMCMD_PATH=$fixture/steamcmd",
+        "WORKSHOP_STAGING_PATH=$fixture/workshop", "INSTANCE_DATA_PATH=$fixture/instance data",
         "REFORGER_INSTALL_PATH=$install", 'MAX_RUNNING_INSTANCES=64') |
         Set-Content -LiteralPath (Join-Path $checkout '.env')
-    . (Join-Path $checkout 'scripts\Common.ps1')
-    $provision = Join-Path $checkout 'setup\New-ReforgerInstance.ps1'
-    $import = Join-Path $checkout 'mods\Import-ReforgerMods.ps1'
-    $start = Join-Path $checkout 'scripts\Start-Server.ps1'
-    $restart = Join-Path $checkout 'scripts\Restart-Server.ps1'
+    . (Join-Path $checkout 'scripts/Common.ps1')
+    $provision = Join-Path $checkout 'setup/New-ReforgerInstance.ps1'
+    $import = Join-Path $checkout 'mods/Import-ReforgerMods.ps1'
+    $start = Join-Path $checkout 'scripts/Start-Server.ps1'
+    $restart = Join-Path $checkout 'scripts/Restart-Server.ps1'
 
     $legacy = Get-Profile 'arma3-fixture'
     Assert-Rejected { & $provision -Profile overlap -Port 41001 -QueryPort ($legacy.Port + 4) } '*overlaps*'
@@ -64,12 +64,38 @@ try {
     Assert-Rejected { & $import -Profile test -ModFile $export } '*Invalid or duplicate*'
     Assert-Test ((Get-FileHash -LiteralPath $serverPath).Hash -eq $original) 'A rejected import changed the server configuration.'
 
-    $binary = Join-Path $install 'ArmaReforgerServer.exe'
-    $source = 'public static class Fixture { public static void Main() { System.Threading.Thread.Sleep(120000); } }'
-    Add-Type -TypeDefinition $source -OutputAssembly $binary -OutputType ConsoleApplication
-    New-Item -ItemType Directory -Path (Join-Path $legacy.GameDir '@CBA_A3') -Force | Out-Null
-    Copy-Item -LiteralPath $binary -Destination (Join-Path $legacy.GameDir 'arma3server_x64.exe')
-    & $start -Profile arma3-fixture
+    $binary = Join-Path $install 'ArmaReforgerServer'
+    $source = Join-Path $fixture 'sleep.c'
+    @'
+#include <sys/prctl.h>
+#include <unistd.h>
+
+int main(void)
+{
+    prctl(PR_SET_NAME, "enfMain", 0, 0, 0);
+    sleep(120);
+    return 0;
+}
+'@ | Set-Content -LiteralPath $source
+    & cc $source -o $binary
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the native process fixture.' }
+    $project = Join-Path $install 'addons/data'
+    New-Item -ItemType Directory -Path $project -Force | Out-Null
+    New-Item -ItemType File -Path (Join-Path $project 'ArmaReforger.gproj') | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $legacy.GameDir '@cba_a3') -Force | Out-Null
+    Copy-Item -LiteralPath $binary -Destination (Join-Path $legacy.GameDir 'arma3server_x64')
+    $armaDefinition = Join-Path $legacy.ProfileDir 'profile.json'
+    $definition = Get-Content -LiteralPath $armaDefinition -Raw | ConvertFrom-Json
+    $definition.HeadlessClientCount = 1
+    $definition | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $armaDefinition
+    & $start -Profile arma3-fixture -NoWait -HCDelay 0
+    $armaBefore = (Read-TestStatus) | Where-Object Profile -eq 'arma3-fixture'
+    Assert-Test ($armaBefore.Running -and $armaBefore.HeadlessClients -eq 1) 'The Arma 3 headless service was not identified.'
+    & $stop -Profile arma3-fixture -HCOnly
+    $armaAfter = (Read-TestStatus) | Where-Object Profile -eq 'arma3-fixture'
+    Assert-Test ($armaAfter.PID -eq $armaBefore.PID -and $armaAfter.HeadlessClients -eq 0) 'HC-only stop affected the Arma 3 server.'
+    & (Join-Path $checkout 'scripts/Start-Headless.ps1') -Profile arma3-fixture
+    Assert-Test (((Read-TestStatus) | Where-Object Profile -eq 'arma3-fixture').HeadlessClients -eq 1) 'Standalone HC start failed.'
     & $start -Profile test
     & $start -Profile other
     $status = @((Read-TestStatus) | Where-Object Profile -eq 'test')[0]
@@ -97,7 +123,7 @@ try {
 } finally {
     if (Test-Path -LiteralPath $stop) {
         foreach ($name in @('test','other','arma3-fixture')) {
-            if (Test-Path -LiteralPath (Join-Path $checkout "profiles\$name\profile.json")) { & $stop -Profile $name }
+            if (Test-Path -LiteralPath (Join-Path $checkout "profiles/$name/profile.json")) { & $stop -Profile $name }
         }
     }
     $resolved = (Resolve-Path -LiteralPath $fixture).ProviderPath

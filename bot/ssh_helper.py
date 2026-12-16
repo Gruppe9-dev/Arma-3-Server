@@ -1,8 +1,8 @@
 """
-SSH / SFTP helpers for communicating with the Windows host.
+SSH / SFTP helpers for communicating with the Ubuntu host.
 
 Each call uses a fresh connection. Handshakes are serialized to avoid bursts
-against Windows OpenSSH; commands run independently after authentication.
+against OpenSSH. Commands run independently after authentication.
 """
 
 import base64
@@ -12,7 +12,7 @@ import logging
 import json
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import asyncssh
 
@@ -89,12 +89,12 @@ def build_ps_invocation(rel_path: str, parameters: dict) -> str:
             raise ValueError("Unsupported parameter value")
         if key in {"Profile", "Preset"} and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}|_all", str(value)):
             raise ValueError("Invalid profile or preset ID")
-        if key == "Branch" and value not in {"public", "profiling", "development"}:
+        if key == "Branch" and value not in {"public", "profiling"}:
             raise ValueError("Invalid server branch")
         if value == "_all" and (rel_path != "mods/Sync-Mods.ps1" or key != "Profile"):
             raise ValueError("_all is only supported for owner mod synchronization")
     payload = base64.b64encode(json.dumps(parameters, ensure_ascii=True).encode("utf-8")).decode("ascii")
-    script_path = config.SCRIPTS_PATH.rstrip("\\") + "\\" + rel_path.replace("/", "\\")
+    script_path = host_path(rel_path)
     literal = "'" + script_path.replace("'", "''") + "'"
     return (
         "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; "
@@ -130,7 +130,7 @@ async def run_ps_command(ps_code: str) -> tuple[int, str]:
         "\n} *>&1 | ForEach-Object { [Console]::Out.WriteLine([string]$_) }"
     )
     encoded = base64.b64encode(transport.encode("utf-16-le")).decode()
-    cmd     = f"powershell.exe -NoProfile -ExecutionPolicy Bypass -NonInteractive -OutputFormat Text -EncodedCommand {encoded}"
+    cmd = f"pwsh -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}"
     return await _exec(cmd)
 
 
@@ -153,17 +153,18 @@ async def _exec(cmd: str) -> tuple[int, str]:
 
 # ── File upload ────────────────────────────────────────────────────────────────
 
-async def upload_bytes(data: bytes, remote_path: str) -> None:
-    """
-    Upload raw bytes to an absolute Windows path on the host via SFTP.
+def host_path(relative_path: str) -> str:
+    root = PurePosixPath(config.SCRIPTS_PATH)
+    relative = PurePosixPath(relative_path)
+    if not root.is_absolute() or relative.is_absolute() or ".." in (*root.parts, *relative.parts):
+        raise ValueError("Invalid host path")
+    return str(root / relative)
 
-    remote_path is the Windows-style absolute path, e.g.:
-        C:\\#Arma Server\\Framework\\Arma-3-Server\\presets\\Preset.html
-    The path is converted to forward slashes for the SFTP protocol.
-    """
-    sftp_path = remote_path.replace("\\", "/")
-    parent    = sftp_path.rsplit("/", 1)[0]
-    log.info("SFTP upload → %s", sftp_path)
+
+async def upload_bytes(data: bytes, remote_path: str) -> None:
+    """Upload raw bytes to an absolute POSIX path on the host via SFTP."""
+    parent = str(PurePosixPath(remote_path).parent)
+    log.info("SFTP upload → %s", remote_path)
 
     try:
         async with _connect() as conn:
@@ -173,7 +174,7 @@ async def upload_bytes(data: bytes, remote_path: str) -> None:
                 except asyncssh.SFTPError:
                     pass  # directory already exists — makedirs may raise on some servers
 
-                async with await sftp.open(sftp_path, "wb") as f:
+                async with await sftp.open(remote_path, "wb") as f:
                     await f.write(data)
     except (asyncssh.Error, OSError, TimeoutError) as exc:
         raise RuntimeError("SFTP upload failed. See the private bot log.") from exc

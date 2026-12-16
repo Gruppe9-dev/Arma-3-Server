@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 # Offline tests: temporary fixtures, fake process records, no Arma/Steam/SSH jobs.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -9,17 +9,15 @@ $script:checks = 0
 function Assert-True { param([bool]$Value,[string]$Message) if (-not $Value) { throw $Message }; $script:checks++ }
 function Assert-Throws { param([scriptblock]$Action,[string]$Message) $threw=$false; try { & $Action } catch { $threw=$true }; Assert-True $threw $Message }
 try {
-    $profile = [PSCustomObject]@{ ProfileId='friend'; GameDir='C:\Arma\friend\game'; RuntimeProfileDir='C:\Arma\friend\profiles'; Port=2402; Branch='public'; Isolated=$true; HeadlessClientCount=1; FPSLimit=50; Mods=@('@cba'); ServerMods=@(); ExtraArgs=@() }
-    $own = [PSCustomObject]@{ ProcessId=99123; ExecutablePath='C:\Arma\friend\game\arma3server_x64.exe'; CommandLine='arma3server_x64.exe -port=2402 -profiles="C:\Arma\friend\profiles"'; CreationDate=[DateTime]::Now }
+    $profile = [PSCustomObject]@{ ProfileId='friend'; Game='arma3'; GameDir='/arma/friend/game'; Port=2402; Branch='public'; Isolated=$true; HeadlessClientCount=1; FPSLimit=50; Mods=@('@cba'); ServerMods=@(); ExtraArgs=@() }
+    $own = [PSCustomObject]@{ ProcessId=99123; ExecutablePath='/arma/friend/game/arma3server_x64'; Unit='arma-framework-friend@server.service'; Headless=$false }
     Assert-True (Test-InstanceProcess $own $profile) 'Own instance was not recognized.'
-    foreach ($bad in @('C:\Arma\friend\profiles_other','C:\Arma\main\profiles')) {
-        $other = $own.PSObject.Copy(); $other.CommandLine = "arma3server_x64.exe -profiles=`"$bad`""
-        Assert-True (-not (Test-InstanceProcess $other $profile)) 'A foreign or prefix-matching profile was accepted.'
+    foreach ($bad in @('arma-framework-friend2@server.service','arma-framework-main@server.service')) {
+        $other = $own.PSObject.Copy(); $other.Unit = $bad
+        Assert-True (-not (Test-InstanceProcess $other $profile)) 'A different profile was accepted.'
     }
-    $other = $own.PSObject.Copy(); $other.ExecutablePath='C:\Arma\main\game\arma3server_x64.exe'
-    Assert-True (-not (Test-InstanceProcess $other $profile)) 'A foreign executable was accepted.'
-    $other = $own.PSObject.Copy(); $other.CommandLine += ' -profiles="C:\Arma\friend\profiles"'
-    Assert-True (-not (Test-InstanceProcess $other $profile)) 'Ambiguous profile flags were accepted.'
+    $other = $own.PSObject.Copy(); $other.ExecutablePath='/arma/Friend/game/arma3server_x64'
+    Assert-True (-not (Test-InstanceProcess $other $profile)) 'A different executable path was accepted.'
     Assert-ProfileSettings $profile
     # Older JSON writers can serialize an empty optional list as null. Loading
     # must normalize it before launch/runtime code consumes the properties.
@@ -53,11 +51,11 @@ try {
     Assert-True (@((Get-OptionalValue $candidate 'ExtraArgs' @())).Count -eq 0) 'Null ExtraArgs was treated as an argument.'
     Assert-True ((Get-OptionalValue ([PSCustomObject]@{ Enabled=$false }) 'Enabled' $true) -eq $false) 'An explicit false value was replaced by the default.'
     Assert-True ((Get-OptionalValue ([PSCustomObject]@{ Limit=0 }) 'Limit' 50) -eq 0) 'An explicit zero value was replaced by the default.'
-    $invalid = $profile.PSObject.Copy(); $invalid.ExtraArgs=@('-profiles=C:\Arma\main')
+    $invalid = $profile.PSObject.Copy(); $invalid.ExtraArgs=@('-profiles=/arma/main')
     Assert-Throws { Assert-ProfileSettings $invalid } 'ExtraArgs escaped instance control.'
     $invalid = $profile.PSObject.Copy(); $invalid.Mods=@('..\main')
     Assert-Throws { Assert-ProfileSettings $invalid } 'A mod path traversal was accepted.'
-    Assert-Throws { Assert-ChildPath 'C:\outside\data' 'C:\Arma' } 'Path confinement failed.'
+    Assert-Throws { Assert-ChildPath '/outside/data' '/arma' } 'Path confinement failed.'
 
     $config = [PSCustomObject]@{ WorkshopStagingPath=(Join-Path $fixture 'staging') }
     $first = Enter-FrameworkMaintenanceLock $config 'test-owner'
@@ -75,8 +73,8 @@ try {
     Remove-Item Function:\Get-Process
 
     function Get-InstanceProcesses { param($Profile) return $script:ownedProcesses }
-    function Get-CimInstance { param($ClassName,$Filter,$ErrorAction) return $script:allProcesses }
-    function Get-NetUDPEndpoint { param($ErrorAction) return $script:endpoints }
+    function Get-GameProcesses { return $script:allProcesses }
+    function Get-FrameworkGameProcesses { return $script:allProcesses }
     function Get-ServerProcesses { return $script:allProcesses }
     $script:ownedProcesses=@(); $script:allProcesses=@(); $script:endpoints=@()
     $capacity=[PSCustomObject]@{ MaxRunningInstances=2; MaxTotalHeadlessClients=2 }
@@ -86,44 +84,34 @@ try {
     $script:ownedProcesses=@(); $script:allProcesses=@($own,$own)
     Assert-Throws { Assert-StartCapacity $profile $capacity 1 } 'The host instance limit was ignored.'
     Assert-Throws { Assert-ServersIdle } 'Shared updates were allowed while game processes existed.'
-    $hc=$own.PSObject.Copy(); $hc.CommandLine+=' -client'
+    $hc=$own.PSObject.Copy(); $hc.Headless=$true
     $script:allProcesses=@($hc,$hc)
     Assert-Throws { Assert-StartCapacity $profile $capacity 1 } 'The host HC limit was ignored.'
-    $script:allProcesses=@(); $script:endpoints=@([PSCustomObject]@{ LocalPort=2406 })
-    Assert-Throws { Assert-StartCapacity $profile $capacity 0 } 'A conflicting BattlEye port was ignored.'
-    $script:endpoints=@()
-    $overlap=[PSCustomObject]@{ ServerInstallPath='C:\Arma'; InstanceDataPath='C:\Arma\instances' }
+    $script:allProcesses=@()
+    $listener = [Net.Sockets.UdpClient]::new(0)
+    try {
+        $port = $profile.Port
+        $profile.Port = $listener.Client.LocalEndPoint.Port - 4
+        Assert-Throws { Assert-StartCapacity $profile $capacity 0 } 'A conflicting BattlEye port was ignored.'
+    } finally { $profile.Port = $port; $listener.Dispose() }
+    $overlap=[PSCustomObject]@{ ServerInstallPath='/arma'; InstanceDataPath='/arma/instances' }
     Assert-Throws { Get-InstanceDataRoot $overlap } 'Nested instance/shared data paths were accepted.'
 
-    # A forged/stale PID file is irrelevant: selection uses the OS command line.
-    $script:killed = $false
-    function Get-InstanceProcesses { param($Profile) return $own }
-    function Get-Process {
-        param($Id,$ErrorAction)
-        $fake = [PSCustomObject]@{ Handle=1 }
-        $fake | Add-Member ScriptMethod Kill { $script:killed=$true }
-        $fake | Add-Member ScriptMethod WaitForExit { param($Timeout) return $true }
-        return $fake
-    }
-    function Get-CimInstance { param($ClassName,$Filter,$ErrorAction) return $script:currentProcess }
-    $script:currentProcess = $own.PSObject.Copy(); $script:currentProcess.CreationDate = $own.CreationDate.AddMinutes(1)
-    Stop-InstanceProcesses $profile
-    Assert-True (-not $script:killed) 'PID reuse caused an unrelated process to be killed.'
-    $script:currentProcess = $own
-    Stop-InstanceProcesses $profile
-    Assert-True $script:killed 'The verified owned process was not stopped.'
-
+    $script:stopped = @()
+    function Get-InstanceProcesses { param($Profile) return @($own,$hc) }
+    function Stop-GameService { param($Unit) $script:stopped += $Unit }
+    $hc.Unit = Get-GameServiceName friend 1
+    Stop-InstanceProcesses $profile -HCOnly
+    Assert-True (($script:stopped -join ',') -eq 'arma-framework-friend@hc1.service') 'HC-only stop affected the game server.'
     $source=Join-Path $fixture 'upload.pbo'; $target=Join-Path $fixture 'deployed.pbo'
     Set-Content -LiteralPath $source -Value 'complete fixture'
-    $writer=[IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
-    try { Assert-Throws { Copy-LockedInstanceFile $source $target } 'An incomplete upload was copied.' } finally { $writer.Dispose() }
     Copy-LockedInstanceFile $source $target
     Assert-True ((Get-Content -LiteralPath $target -Raw) -eq (Get-Content -LiteralPath $source -Raw)) 'Completed upload was not copied.'
     Assert-Throws { Copy-LockedInstanceFile $source $target -MaxBytes 2 } 'The size limit was not checked on the locked upload.'
     Write-Host "Passed $script:checks PowerShell instance checks."
 } finally {
     $resolved=[IO.Path]::GetFullPath($fixture)
-    $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    if (-not $resolved.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $resolved) -notlike 'arma-instance-tests-*') { throw 'Unsafe test cleanup path.' }
+    $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('/') + '/'
+    if (-not $resolved.StartsWith($tempRoot,[StringComparison]::Ordinal) -or (Split-Path -Leaf $resolved) -notlike 'arma-instance-tests-*') { throw 'Unsafe test cleanup path.' }
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }

@@ -8,11 +8,11 @@
   "EnableAutoInit": false,
   "HeadlessClientCount": 0,
   "Mods": [
-    "@CBA_A3"
+    "@cba_a3"
   ],
   "ServerMods": [],
   "ExtraArgs": [],
   "WorkshopIds": [
-    { "Id": "450814997", "FolderName": "@CBA_A3", "_name": "CBA: Community Base Addons A3" }
+    { "Id": "450814997", "FolderName": "@cba_a3", "_name": "CBA: Community Base Addons A3" }
   ]
 }

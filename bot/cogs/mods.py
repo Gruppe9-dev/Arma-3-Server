@@ -68,7 +68,7 @@ class ModsCog(commands.Cog):
             if len(data) > 2 * 1024 * 1024:
                 raise ValueError("Preset is too large")
             # Never use the client-supplied filename as a host filesystem path.
-            remote = config.SCRIPTS_PATH.rstrip("\\") + "\\presets\\" + uuid.uuid4().hex + ".html"
+            remote = ssh_helper.host_path(f"presets/{uuid.uuid4().hex}.html")
             await ssh_helper.upload_bytes(data, remote)
         except (discord.HTTPException, RuntimeError, ValueError):
             await interaction.edit_original_response(content="Preset upload failed. See the private bot log.")

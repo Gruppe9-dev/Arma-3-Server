@@ -1,6 +1,6 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 <# .SYNOPSIS
-Stop only processes whose executable and profile directory match the instance.
+Stop only processes whose executable and systemd service match the instance.
 Missing or stale PID files never broaden a profile-specific stop.
 #>
 [CmdletBinding(SupportsShouldProcess)]
@@ -14,7 +14,10 @@ $lock = Enter-FrameworkMaintenanceLock -Config $config -Purpose "stop:$Profile"
 if (-not $lock) { throw 'Another start, stop, or maintenance operation is running.' }
 try {
     if ($Force) {
-        if ($PSCmdlet.ShouldProcess('All Arma 3 server processes', 'Force stop')) { Get-ServerProcesses | Stop-Process -Force }
+        if ($PSCmdlet.ShouldProcess('All framework-managed Arma 3 services', 'Stop')) {
+            Get-FrameworkGameProcesses | Where-Object { (Split-Path -Leaf $_.ExecutablePath) -like 'arma3server*' } |
+                Sort-Object Headless -Descending | ForEach-Object { Stop-GameService $_.Unit }
+        }
     } elseif ($Profile) {
         $prof = Get-Profile $Profile
         if ($HCOnly -and $prof.Game -ne 'arma3') { throw '-HCOnly supports Arma 3 profiles.' }

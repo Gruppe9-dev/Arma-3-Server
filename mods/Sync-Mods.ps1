@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 7.4
 <#
 .SYNOPSIS
     Downloads, updates, and deploys Steam Workshop mods for Arma 3.
@@ -33,10 +33,10 @@
     deployment and start it again afterwards. Not supported with Profile _all.
 
 .EXAMPLE
-    .\Sync-Mods.ps1 -Profile main
-    .\Sync-Mods.ps1 -Profile main -Update -CheckOnly
-    .\Sync-Mods.ps1 -Profile main -Update -RestartServer
-    .\Sync-Mods.ps1 -Profile main -Force
+    ./Sync-Mods.ps1 -Profile main
+    ./Sync-Mods.ps1 -Profile main -Update -CheckOnly
+    ./Sync-Mods.ps1 -Profile main -Update -RestartServer
+    ./Sync-Mods.ps1 -Profile main -Force
 #>
 
 [CmdletBinding(DefaultParameterSetName = "Profile")]
@@ -73,7 +73,7 @@ $WorkshopDetailsUri = "https://api.steampowered.com/ISteamRemoteStorage/GetPubli
 # ---------------------------------------------------------------------------
 $ScriptRoot    = Split-Path -Parent $MyInvocation.MyCommand.Path
 $FrameworkRoot = Split-Path -Parent $ScriptRoot
-. (Join-Path $FrameworkRoot "scripts\Common.ps1")
+. (Join-Path $FrameworkRoot "scripts/Common.ps1")
 
 if ($Force -and $Update) {
     throw "-Force and -Update cannot be used together."
@@ -126,6 +126,7 @@ function Add-ValidatedMod {
     if (-not (Test-SafeFolderName -Value $TargetFolder)) {
         throw "Invalid mod folder name '$TargetFolder'."
     }
+    $TargetFolder = $TargetFolder.ToLowerInvariant()
 
     foreach ($existing in $List) {
         if ($existing.WorkshopId -eq $Id -and $existing.FolderName -eq $TargetFolder) { return }
@@ -251,6 +252,23 @@ function Save-WorkshopState {
     Move-Item -LiteralPath $tempPath -Destination $Path -Force
 }
 
+function ConvertTo-LowercaseWorkshopTree {
+    param([string]$Path)
+    $entries = @(Get-ChildItem -LiteralPath $Path -Force)
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($entry in $entries) {
+        if ($entry.LinkTarget) { throw 'Workshop content contains a symbolic link.' }
+        if (-not $names.Add($entry.Name.ToLowerInvariant())) {
+            throw "Workshop files collide after case normalization under '$Path'."
+        }
+    }
+    foreach ($entry in $entries) {
+        if ($entry.PSIsContainer) { ConvertTo-LowercaseWorkshopTree $entry.FullName }
+        $name = $entry.Name.ToLowerInvariant()
+        if ($name -cne $entry.Name) { Rename-Item -LiteralPath $entry.FullName -NewName $name }
+    }
+}
+
 function Install-WorkshopMod {
     param(
         [string]$Source,
@@ -267,9 +285,10 @@ function Install-WorkshopMod {
         Remove-Item -LiteralPath $backupPath -Recurse -Force
     }
 
-    Copy-Item -LiteralPath $Source -Destination $newPath -Recurse -Force
-
     try {
+        Assert-NoSymbolicLink $Source
+        Copy-Item -LiteralPath $Source -Destination $newPath -Recurse -Force
+        ConvertTo-LowercaseWorkshopTree $newPath
         if (Test-Path -LiteralPath $Target) {
             Move-Item -LiteralPath $Target -Destination $backupPath
         }
@@ -302,7 +321,7 @@ if (-not $CheckOnly) {
     if (-not $maintenanceLock) { throw 'Another framework operation is running.' }
 }
 try {
-$SteamCmd = Join-Path $Config.SteamCMDPath "steamcmd.exe"
+$SteamCmd = Join-Path $Config.SteamCMDPath "steamcmd.sh"
 
 # ---------------------------------------------------------------------------
 # Build and validate the selected mod list
@@ -354,7 +373,7 @@ Write-Log "=== Mod ${mode}: $($modList.Count) mod(s) ===" "Header"
 # ---------------------------------------------------------------------------
 # Determine which mods need deployment
 # ---------------------------------------------------------------------------
-$stagingRoot = Join-Path $Config.WorkshopStagingPath "steamapps\workshop\content\$ArmaAppId"
+$stagingRoot = Join-Path $Config.WorkshopStagingPath "steamapps/workshop/content/$ArmaAppId"
 $statePath   = Join-Path $Config.WorkshopStagingPath "workshop-deploy-state.json"
 $keysDir     = Join-Path $Config.ServerInstallPath "keys"
 $exclusionPath = Join-Path $ScriptRoot "update-exclusions.json"
@@ -492,7 +511,7 @@ if ($toDownload.Count -eq 0) {
 }
 
 if (-not (Test-Path -LiteralPath $SteamCmd)) {
-    Write-Log "steamcmd.exe not found at '$SteamCmd'. Run .\setup\Install-Framework.ps1 first." "Error"
+    Write-Log "steamcmd.sh not found at '$SteamCmd'. Run ./setup/Install-Framework.ps1 first." "Error"
     exit 1
 }
 
@@ -620,8 +639,8 @@ if ($operationFailed -or $failed -gt 0) {
     if ($maintenanceLock) { Exit-FrameworkMaintenanceLock -Lock $maintenanceLock -Config $Config }
     if ($serverWasStopped) {
         Write-Log "Starting profile '$Profile' after mod maintenance..." "Info"
-        $startScript = Join-Path $FrameworkRoot "scripts\Start-Server.ps1"
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -NonInteractive -File $startScript -Profile $Profile
+        $startScript = Join-Path $FrameworkRoot "scripts/Start-Server.ps1"
+        & pwsh -NoProfile -NonInteractive -File $startScript -Profile $Profile
         if ($LASTEXITCODE -ne 0) {
             Write-Log "Profile '$Profile' could not be restarted." "Error"
             $operationFailed = $true

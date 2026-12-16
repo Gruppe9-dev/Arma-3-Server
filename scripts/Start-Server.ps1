@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 <# .SYNOPSIS
 Start one profile using shared game/mod files and profile-owned runtime data.
 #>
@@ -22,6 +22,10 @@ try {
         Start-ReforgerInstance $prof $config
         return
     }
+    if ($prof.Branch -eq 'development') { throw 'Set Branch to public or profiling for Ubuntu.' }
+    if (Test-Path -LiteralPath (Join-Path $config.ServerInstallPath '.framework-update-incomplete')) {
+        throw 'Arma 3 has an incomplete SteamCMD update. Run setup/Update-Server.ps1 -Validate.'
+    }
     $marker = Join-Path $config.ServerInstallPath '.arma3-server-branch'
     if (Test-Path -LiteralPath $marker) {
         if ((Get-Content -LiteralPath $marker -Raw).Trim() -ne $prof.Branch) { throw 'The profile branch does not match the shared installation.' }
@@ -36,25 +40,26 @@ try {
     }
     Invoke-LogRotation -ProfileDir $prof.RuntimeProfileDir -LogDir $prof.LogDir -KeepSessions 20
     $binary = Get-Arma3ServerBinary -ServerInstallPath $prof.GameDir -Branch $prof.Branch
-    $arguments = @("-port=$($prof.Port)", "-config=`"$($prof.ServerCfg)`"", "-cfg=`"$($prof.BasicCfg)`"",
-        "-profiles=`"$($prof.RuntimeProfileDir)`"", "-name=$Profile", '-world=empty', '-enableHT')
-    $mods = Get-InstanceModString @($prof.Mods) $config
-    $serverMods = Get-InstanceModString @($prof.ServerMods) $config
-    if ($mods) { $arguments += "-mod=`"$mods`"" }
-    if ($serverMods) { $arguments += "-serverMod=`"$serverMods`"" }
+    $arguments = @("-port=$($prof.Port)", "-config=$($prof.ServerCfg)", "-cfg=$($prof.BasicCfg)",
+        "-name=$Profile", '-world=empty', '-enableHT')
+    $mods = Get-InstanceModString @($prof.Mods) $prof
+    $serverMods = Get-InstanceModString @($prof.ServerMods) $prof
+    if ($mods) { $arguments += "-mod=$mods" }
+    if ($serverMods) { $arguments += "-serverMod=$serverMods" }
     if (Get-OptionalValue $prof 'EnableAutoInit' $false) { $arguments += '-autoInit' }
     if ((Get-OptionalValue $prof 'FPSLimit' 0) -gt 0) { $arguments += "-limitFPS=$($prof.FPSLimit)" }
     if (-not $prof.Isolated) { $arguments += @((Get-OptionalValue $prof 'ExtraArgs' @())) }
-    $serverPid = Start-DetachedProcess -FilePath $binary -ArgumentList $arguments -WorkingDirectory $prof.GameDir
+    $unit = Get-GameServiceName $Profile
+    $serverPid = Start-DetachedProcess -FilePath $binary -ArgumentList $arguments -WorkingDirectory $prof.GameDir -Unit $unit -ProfileHome $prof.RuntimeProfileDir -ConsoleLog (Join-Path $prof.RuntimeProfileDir 'arma3server-console.rpt')
     $started = $true
     New-Item -ItemType Directory -Path $prof.StateDir -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $prof.StateDir 'server.pid') -Value $serverPid -Encoding ASCII
     if ($hcCount -gt 0) {
         if (-not $NoWait) { $null = Wait-ServerReady -Port ([int]$prof.Port + 1) -TimeoutSeconds 20 }
         Start-Sleep -Seconds $HCDelay
-        for ($index = 1; $index -le $hcCount; $index++) { $null = Start-InstanceHeadless $prof $config $index }
+        for ($index = 1; $index -le $hcCount; $index++) { $null = Start-InstanceHeadless $prof $index }
     }
-    $mainProcesses = @(Get-InstanceProcesses $prof | Where-Object { '-client' -notin @(Get-ArmaCommandArguments $_.CommandLine) })
+    $mainProcesses = @(Get-InstanceProcesses $prof | Where-Object { -not $_.Headless })
     if ($mainProcesses.Count -ne 1) { throw 'The main server process exited during startup. Inspect the instance RPT.' }
     Write-Log 'Server process launched; game readiness must be checked via A2S/RPT.' 'Success'
     Write-Log "Profile  : $Profile"
@@ -62,6 +67,9 @@ try {
     Write-Log "PID      : $serverPid"
     Write-Log "HCs      : $hcCount"
 } catch {
-    if ($started) { Stop-InstanceProcesses $prof }
+    if ($started) {
+        Stop-InstanceProcesses $prof
+        Stop-GameService $unit
+    }
     throw
 } finally { Exit-FrameworkMaintenanceLock -Lock $lock -Config $config }

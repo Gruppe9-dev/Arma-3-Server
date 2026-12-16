@@ -69,7 +69,7 @@ GUILD_IDS = tuple(ACCESS_POLICY.guilds) if ACCESS_POLICY else (GUILD_ID,)
 if not ACCESS_POLICY and GUILD_ID <= 0:
     raise ValueError("Set DISCORD_GUILD_ID or BOT_ACCESS_CONFIG")
 
-# ── SSH (container → Windows host) ────────────────────────────────────────────
+# ── SSH (container → Ubuntu host) ────────────────────────────────────────────
 SSH_HOST         = os.getenv("BOT_SSH_HOST", "host.docker.internal")
 SSH_PORT         = int(os.getenv("BOT_SSH_PORT", "22"))
 SSH_USER         = os.environ["BOT_SSH_USER"]
@@ -78,7 +78,7 @@ SSH_KNOWN_HOSTS  = os.getenv("BOT_SSH_KNOWN_HOSTS", "/app/ssh/known_hosts")
 SSH_TIMEOUT_SECONDS = _parse_bounded_int("BOT_SSH_TIMEOUT_SECONDS", 14400, 30, 86400)
 DATA_PATH = os.getenv("BOT_DATA_PATH", "/app/data")
 
-# Absolute path to the framework repo on the Windows host
+# Absolute path to the framework repo on the Ubuntu host
 # e.g. C:\#Arma Server\Framework\Arma-3-Server
 SCRIPTS_PATH     = os.environ["BOT_SCRIPTS_PATH"]
 

@@ -50,9 +50,32 @@ services:
     depends_on:
       arma-bot-storage-init:
         condition: service_completed_successfully
+    environment:
+      - DISCORD_BOT_TOKEN
+      - DISCORD_TOKEN
+      - DISCORD_GUILD_ID
+      - DISCORD_ADMIN_ROLE_IDS
+      - DISCORD_ADMIN_USER_IDS
+      - BOT_ACCESS_CONFIG
+      - BOT_DATA_PATH
+      - BOT_SCRIPTS_PATH
+      - BOT_SERVER_HOST
+      - BOT_SSH_HOST
+      - BOT_SSH_USER
+      - BOT_SSH_PORT
+      - BOT_SSH_KEY_PATH
+      - BOT_SSH_KNOWN_HOSTS
+      - BOT_SSH_TIMEOUT_SECONDS
+      - BOT_AUTO_UPDATE_ENABLED
+      - BOT_AUTO_UPDATE_INTERVAL_MINUTES
+      - BOT_AUTO_UPDATE_INITIAL_DELAY_SECONDS
+      - BOT_AUTO_UPDATE_TIMEOUT_MINUTES
+      - BOT_ARSENAL_ENABLED
+      - BOT_ARSENAL_API_URL
+      - BOT_ARSENAL_API_TOKEN_FILE
+      - BOT_ARSENAL_PROFILES
+      - BOT_ARSENAL_TIMEOUT_SECONDS
     volumes:
-      # Config (read-only inside the container)
-      - ./.env:/app/.env:ro
       # SSH private key for host access (generate once with bot/setup-ssh-key.ps1)
       - ./bot/ssh_key:/app/ssh_key:ro
       # Verified local host public key (setup/Export-SshHostKey.ps1)
@@ -64,5 +87,5 @@ services:
       # Persist bot logs on the host
       - ./bot/logs:/app/logs
     extra_hosts:
-      # Allows the container to reach the Windows host via 'host.docker.internal'
+      # Allows the container to reach Ubuntu OpenSSH and Steam A2S.
       - "host.docker.internal:host-gateway"

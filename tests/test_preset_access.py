@@ -187,7 +187,7 @@ class PresetImportTests(unittest.IsolatedAsyncioTestCase):
         branch = ServerCog.server_update.get_parameter("branch")
         self.assertIsNotNone(branch)
         self.assertFalse(branch.required)
-        self.assertEqual([choice.value for choice in branch.choices], ["public", "profiling", "development"])
+        self.assertEqual([choice.value for choice in branch.choices], ["public", "profiling"])
 
     async def test_server_update_passes_selected_branch_through_the_job_queue(self):
         from cogs.server import ServerCog

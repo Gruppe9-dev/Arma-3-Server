@@ -1,85 +1,38 @@
 # Arma Server Framework
 
-PowerShell server management for Arma 3 and Arma Reforger on Windows, with a Discord bot that
-executes host operations over SSH.
+PowerShell 7 server management for native Arma 3 and Arma Reforger on Ubuntu,
+with Discord controls over OpenSSH.
 
-Multiple communities can share **one Arma installation and one mod inventory**.
-Each assigned instance has separate missions, configuration, saves, logs, ports
-and Discord permissions. One bot application can serve both Discord guilds.
+Arma 3 communities can share one engine and Workshop inventory. Each instance
+owns its missions, configuration, saves, logs, ports and Discord permissions.
 
-For provisioning, migration, restricted SFTP and the Discord access template,
-start with [Shared-installation community hosting](docs/multi-community-hosting.md).
-Existing profiles remain in legacy mode until explicitly migrated. The new
-runtime layout requires acceptance testing with your installed Arma build before
-production access is granted.
+Start with [Ubuntu server setup and migration](docs/ubuntu-hosting.md).
+[Shared-installation community hosting](docs/multi-community-hosting.md) covers
+instance layouts and restricted SFTP. See [Reforger hosting](docs/reforger-hosting.md)
+for Reforger installation and Workshop configuration.
 
-The sections below cover Arma 3. See [Reforger hosting](docs/reforger-hosting.md)
-for Reforger installations, profiles, Workshop mods and Discord controls.
+## Host commands
 
-## Requirements
+Run these commands as the designated Ubuntu server account in the framework directory.
 
-- Windows with PowerShell 5.1 or newer and NTFS for isolated instance data.
-- A Steam account owning Arma 3 for Workshop downloads and the profiling branch.
-- A distinct five-port UDP block for each instance, allowed by the host firewall.
-- For the bot: a Linux container runtime, network access to the Windows host's
-  OpenSSH server, a bot SSH key and a verified host key file.
-
-## Host setup
-
-Copy `.env.example` to `.env` and adjust paths and credentials. Keep game data,
-instance data and Workshop staging outside version control.
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
+```bash
+pwsh -NoProfile -File setup/Install-Framework.ps1
+pwsh -NoProfile -File setup/New-Instance.ps1 -Profile friend -Port 2402
+pwsh -NoProfile -File mods/Sync-Mods.ps1 -Profile friend
+pwsh -NoProfile -File scripts/Start-Server.ps1 -Profile friend
+pwsh -NoProfile -File scripts/Get-ServerStatus.ps1 -Profile friend
+pwsh -NoProfile -File scripts/Stop-Server.ps1 -Profile friend
 ```
 
-Example host settings:
-
-```dotenv
-SERVER_INSTALL_PATH=D:\Arma3Server
-SERVER_UPDATE_BRANCH=public
-STEAMCMD_PATH=D:\SteamCMD
-WORKSHOP_STAGING_PATH=D:\Arma3Workshop
-INSTANCE_DATA_PATH=D:\Arma3Instances
-MAX_RUNNING_INSTANCES=2
-MAX_TOTAL_HEADLESS_CLIENTS=4
-STEAM_USERNAME=your_steam_username
-```
-
-Install and update the shared engine:
-
-```powershell
-.\setup\Install-Framework.ps1
-.\setup\Update-Server.ps1
-.\setup\Update-Server.ps1 -Branch profiling
-```
-
-Public installs use App ID 233780 anonymously. Profiling uses App ID 107410 with
-the configured Steam account. Updates record `.arma3-server-branch` in the shared
-installation. All instances must match that installed branch; changing a profile
-does not create another installation. Shared updates require all Arma servers
-and headless clients to be stopped.
-
-Provision an instance after configuring the host paths:
-
-```powershell
-.\setup\New-Instance.ps1 -Profile friend -Port 2402 -BotUser arma_bot
-.\mods\Sync-Mods.ps1 -Profile friend
-.\scripts\Start-Server.ps1 -Profile friend
-.\scripts\Get-ServerStatus.ps1 -Profile friend
-.\scripts\Stop-Server.ps1 -Profile friend
-```
-
-Create the bot account first or omit `-BotUser` for initial local administration.
-Review the generated server passwords, mods and settings before starting.
-Provisioning does not open firewall ports or grant Discord access.
+Both native Arma 3 branches, public and profiling, use App ID 233780 and a
+Steam account that owns Arma 3. All profiles must match the shared
+installation's selected branch. Engine updates require all Arma 3 servers and
+headless clients to be stopped.
 
 ## Profiles and presets
 
 Trusted control metadata is stored in `profiles/<id>/profile.json`. SFTP users
-can edit their instance's `files/mpmissions` and `files/profile` directories and
-read its `runtime/profiles` tree, including logs and saves.
+can edit their instance's `files/mpmissions` and `files/profile` directories. An optional read-only mount provides access to runtime logs and saves.
 Uploaded missions and configuration become active on the next start/restart.
 Large game data is linked and mods are loaded from the shared inventory.
 
@@ -105,18 +58,18 @@ profile; named presets can only be changed while that instance is stopped.
 
 ## Workshop management
 
-```powershell
+```bash
 # Download missing mods for a profile and all its prepared presets
-.\mods\Sync-Mods.ps1 -Profile friend
+pwsh -NoProfile -File mods/Sync-Mods.ps1 -Profile friend
 
 # Check metadata without deploying files
-.\mods\Sync-Mods.ps1 -Profile _all -Update -CheckOnly
+pwsh -NoProfile -File mods/Sync-Mods.ps1 -Profile _all -Update -CheckOnly
 
 # Update every profile's shared mods while all instances are stopped
-.\mods\Sync-Mods.ps1 -Profile _all -Update
+pwsh -NoProfile -File mods/Sync-Mods.ps1 -Profile _all -Update
 
 # Stop/update/restart one profile, provided no other instance is active
-.\mods\Sync-Mods.ps1 -Profile friend -Update -RestartServer
+pwsh -NoProfile -File mods/Sync-Mods.ps1 -Profile friend -Update -RestartServer
 ```
 
 The first update establishes a deployment baseline. Later updates compare
@@ -141,10 +94,10 @@ syncs do not honor these update exclusions.
 
 Export an HTML preset from Arma 3 Launcher and import it as the owner:
 
-```powershell
-.\mods\Import-Preset.ps1 -PresetFile "presets\MyPreset.html" -Profile friend -WhatIf
-.\mods\Import-Preset.ps1 -PresetFile "presets\MyPreset.html" -Profile friend
-.\mods\Import-Preset.ps1 -PresetFile "presets\MyPreset.html" -Profile friend -Merge -SyncAfter
+```bash
+pwsh -NoProfile -File mods/Import-Preset.ps1 -PresetFile "presets/MyPreset.html" -Profile friend -WhatIf
+pwsh -NoProfile -File mods/Import-Preset.ps1 -PresetFile "presets/MyPreset.html" -Profile friend
+pwsh -NoProfile -File mods/Import-Preset.ps1 -PresetFile "presets/MyPreset.html" -Profile friend -Merge -SyncAfter
 ```
 
 Imports preserve isolation and prepared-preset metadata. Existing shared folder
@@ -165,18 +118,7 @@ are needed.
 
 ## Discord bot
 
-In an administrator PowerShell on the dedicated host, prepare the bot account
-and pin the host's SSH key:
-
-```powershell
-.\bot\setup-ssh-key.ps1
-.\setup\Export-SshHostKey.ps1
-```
-
-For an existing bot account, run `setup/Grant-BotCimAccess.ps1 -BotUser arma_bot`
-as administrator to grant process/UDP namespace reads and Remote Enable for SSH
-network logons. Rerun the updated script if you previously granted only local reads. This is included
-in new SSH setups; see [permission details](docs/multi-community-hosting.md).
+Follow the [Ubuntu bot provisioning and host-key instructions](docs/ubuntu-hosting.md#connect-the-discord-bot).
 
 Set `DISCORD_BOT_TOKEN`, `BOT_SSH_USER`, `BOT_SCRIPTS_PATH` and the SSH/query
 endpoints in `.env`. For multiple guilds, copy
@@ -191,7 +133,7 @@ A configured but invalid access policy prevents startup.
 
 After host provisioning and permission checks:
 
-```powershell
+```bash
 docker compose up -d --build
 docker compose logs -f arma-bot
 ```
@@ -199,7 +141,7 @@ docker compose logs -f arma-bot
 When `BOT_ARSENAL_ENABLED=true`, every `up`/rebuild invocation must include the
 Arsenal override so Compose retains the publisher-token mount and private network:
 
-```powershell
+```bash
 docker compose -f docker-compose.yml -f docker-compose.arsenal.yml up -d --build arma-bot
 ```
 
@@ -215,7 +157,7 @@ startup to fail. See [Arsenal startup troubleshooting](docs/discord-arsenal.md#d
 | `/server stop profile` | Stop only that instance's verified processes |
 | `/server restart profile` | Stop and start that instance |
 | `/server preset profile preset` | Select an approved preset while stopped |
-| `/server update [branch]` | Operators: update the idle shared engine; optionally select Public, Profiling or Development |
+| `/server update [branch]` | Operators: update the idle shared engine; optionally select Public or Profiling |
 | `/mods import-preset` | Operators: import for assigned instances, including `sync_after` |
 | `/mods sync`, `/mods update` | Operators: assigned instances; `_all` expands to authorized instances |
 | `/arsenal status`, `/arsenal diff` | View the active SD60 revision and draft |
@@ -320,45 +262,24 @@ follow [SD60 Arsenal Discord workflow](docs/discord-arsenal.md).
 
 ## SFTP and operations
 
-Use [`setup/Configure-InstanceSFTP.ps1`](setup/Configure-InstanceSFTP.ps1) for new
-instance SFTP accounts, using `-PublicKeyFile` or `-UsePassword` (hidden password
-prompt). Provision one instance SFTP account per instance, because the installer
-replaces its directory ACLs. Pass `-GlobalSftpUsers main_sftp` to retain access for
-an existing global SFTP account. Use `-ResumeExisting` to finish a failed setup
-whose framework-created account remains disabled; its password is retained.
-For an already configured account, use `-UpdateExisting` instead of authentication
-parameters to retain its credentials and enable the instance-root layout:
-
-```powershell
-.\setup\Configure-InstanceSFTP.ps1 -Profile 60th -SftpUser sftp_60th -BotUser arma_bot -UpdateExisting -GlobalSftpUsers main_sftp
-```
-
-Reconnect SFTP afterward. Upload paths are now `/files/mpmissions` and
-`/files/profile`; `/runtime/profiles` is read-only. New accounts use this layout
-automatically. The update restarts SSH and does not rebuild the bot container.
-The older `Configure-SFTP.ps1` targets
-the shared legacy mission folder and is unsuitable for community separation.
-The [hosting guide](docs/multi-community-hosting.md#restrict-sftp) explains keys,
-permissions, backups and acceptance checks.
-
-Stop/restart terminate the game processes. Save persistent missions first;
-mission-specific graceful shutdown is not implemented. Process-count limits
-do not impose hard CPU/RAM/disk quotas. Shared mods, engine branches and trusted
-mission scripting still require coordination by the hardware owner.
+[Configure restricted SFTP for each community](docs/multi-community-hosting.md#restrict-sftp).
+Upload mission PBOs under a temporary suffix and rename them after the transfer
+succeeds. Restart the instance to load its new missions and configuration.
 
 ## Validation
 
-Install `bot/requirements.txt` into a local virtual environment, then run:
+Run Python tests with the bot dependencies installed. On Ubuntu, verify the
+runtime under a non-root account with an active systemd user session. The
+Reforger lifecycle test needs a C compiler and launches short-lived fixture
+executables.
 
-```powershell
-python -B -m unittest discover -s tests -v
-powershell -NoProfile -File tests\Test-Instances.ps1
-powershell -NoProfile -File tests\Test-SharedRuntime.ps1
-powershell -NoProfile -File tests\Test-Reforger.ps1
-powershell -NoProfile -File tests\Test-InstanceSFTP.ps1
+```bash
+python3 -m pytest -q
+pwsh -NoProfile -File tests/Test-Instances.ps1
+pwsh -NoProfile -File tests/Test-SharedRuntime.ps1
+pwsh -NoProfile -File tests/Test-Reforger.ps1
 ```
 
-These checks use mocks and temporary filesystem fixtures. They do not launch
-Arma, SteamCMD, Discord or SFTP services. Real host acceptance remains a separate
-step; the [rollout checklist](docs/multi-community-hosting.md#validation-and-rollout-acceptance)
-covers concurrent sessions, access isolation and persistent saves.
+For game acceptance, verify a native install, A2S queries, real client joins,
+Workshop mods, headless clients and saves across restart. For SFTP and Discord
+multi-guild acceptance, use the [community hosting checklist](docs/multi-community-hosting.md#validation-and-rollout-acceptance).

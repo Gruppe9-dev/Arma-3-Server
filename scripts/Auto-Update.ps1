@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 <# .SYNOPSIS
 Run idle-only maintenance. Each mutating child holds its own host-wide lock and
 rechecks idleness. A start between phases causes the next phase to refuse work.
@@ -18,9 +18,9 @@ try {
 try {
     if (-not $config.SteamUsername -or -not $config.SteamPassword) { throw 'Automatic Workshop updates require non-interactive Steam credentials.' }
     $root = Split-Path -Parent $PSScriptRoot
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'setup\Update-Server.ps1')
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'setup/Update-Server.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Server update failed or was blocked by an active instance.' }
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'mods\Sync-Mods.ps1') -Profile _all -Update
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $root 'mods/Sync-Mods.ps1') -Profile _all -Update
     if ($LASTEXITCODE -ne 0) { throw 'Mod update failed or was blocked by an active instance.' }
     Write-Log 'AUTO_UPDATE_RESULT=complete' 'Success'
 } catch {

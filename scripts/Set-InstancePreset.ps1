@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7.4
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Profile, [Parameter(Mandatory)][string]$Preset)
 $ErrorActionPreference = 'Stop'
