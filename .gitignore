@@ -38,8 +38,8 @@ Thumbs.db
 Desktop.ini
 
 #Stuff
-ToDo.md
 Agents.md
+tasks/
 
 #graphify
 .graphifyignore
