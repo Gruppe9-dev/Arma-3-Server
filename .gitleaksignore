@@ -1,0 +1,3 @@
+# Historical Discord organizer user IDs, not OAuth credentials.
+df7c37fee76429d8361893a8195929a049e438b0:bot/config.py:discord-client-id:33
+df7c37fee76429d8361893a8195929a049e438b0:.env.example:discord-client-id:43

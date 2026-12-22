@@ -1,5 +1,7 @@
 # Environment / secrets - never commit
 .env
+.env.*
+!.env.example
 
 # Profiles — only the Arma 3 and Reforger templates are tracked in Git.
 # All other profile directories (main, star_wars, …) are local-only.

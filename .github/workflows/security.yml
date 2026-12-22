@@ -1,0 +1,42 @@
+name: Secret scan
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secrets-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify Gitleaks and scan the checked-out history
+        shell: bash
+        env:
+          VERSION: "8.30.1"
+          SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d "$RUNNER_TEMP/gitleaks.XXXXXXXX")
+          archive="$tools/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$tools" gitleaks
+          PATH="$tools:$PATH" bash .githooks/pre-commit --history

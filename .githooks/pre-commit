@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Requires Bash and the Gitleaks CLI. Review before installing in a new clone:
+# install -m 755 .githooks/pre-commit "$(git rev-parse --git-path hooks)/pre-commit"
+# The GitHub workflow calls the same checks with --history.
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1 && [[ -x "$HOME/.local/bin/gitleaks.exe" ]]; then
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "Install the Gitleaks CLI (v8.30.1 or later) before committing." >&2
+    exit 1
+fi
+
+# Check the index even when a file was added with git add --force.
+shopt -s nocasematch
+git ls-files --cached -z | while IFS= read -r -d '' path; do
+    case "${path##*/}" in
+        .env.example) ;;
+        .env|.env.*|.env-*|.envrc|secrets.yaml|secrets.yml|ssh_key|id_rsa|id_ed25519|\
+        *.biprivatekey|.hemttprivatekey|*.key|*.pem|*.p12|*.pfx|\
+        *.db|*.db-*|*.sqlite|*.sqlite-*|*.sqlite3|*.sqlite3-*|*.sqlitedb|*.sqlitedb-*)
+            printf 'Private file in the Git index: %q\n' "$path" >&2
+            exit 1 ;;
+    esac
+    case "/$path" in
+        */.storage/*|*/backups/*|/config/access.json)
+            printf 'Local data in the Git index: %q\n' "$path" >&2
+            exit 1 ;;
+    esac
+done
+
+args=(--pre-commit --staged)
+if [[ ${1:-} == --history ]]; then
+    args=("--log-opts=--full-history HEAD")
+fi
+exec gitleaks git "${args[@]}" --redact=100 --ignore-gitleaks-allow --no-banner --no-color .
